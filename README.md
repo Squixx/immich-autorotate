@@ -1,0 +1,88 @@
+# immich-autorotate
+
+Finds photos in Immich that are sideways or upside down, lets you review them in a local web page, and fixes them through Immich's non-destructive edit API. Originals, checksums and dedup stay as they are. Nothing in Immich changes until you accept a photo.
+
+Runs on the laptop. Spec and background: the Obsidian note *Scheve foto's in Immich automatisch rechtzetten*.
+
+## Setup
+
+```sh
+uv sync
+cp .env.example .env   # fill in IMMICH_URL and IMMICH_API_KEY
+uv run autorotate web  # opens http://127.0.0.1:8765 with a one-time token
+```
+
+Create a dedicated API key in Immich (Account settings → API keys) with only:
+
+| Permission | For |
+|---|---|
+| `asset.read` | search |
+| `asset.view` | previews |
+| `asset.edit.get`, `asset.edit.create`, `asset.edit.delete` | read, rotate, undo |
+| `album.create`, `albumAsset.create` | the "Automatisch gedraaid" album (optional) |
+
+The model (80.6 MB, sha256-pinned) downloads into `data/` on the first scan.
+
+## Phase 0: check before trusting it
+
+1. Rotation direction in Immich. Pick a photo without edits and run `uv run autorotate try-rotate <asset-id>`. It applies `angle: 90` and waits. The photo must have turned **clockwise** in the Immich web UI. Press Enter and the edit is removed again.
+2. The model on your own photos: `uv run autorotate predict ~/some/crooked/*.jpg ~/some/upright/*.jpg`. This runs locally and talks to no one.
+
+If step 1 turns counter-clockwise, swap the 90/270 mapping in `autorotate/model.py` (`ANGLES`) before going further.
+
+What the Immich v3.4.2 source says, so step 1 is a confirmation rather than a guess:
+
+- `server/src/dtos/editing.dto.ts` only accepts `angle` 0, 90, 180 or 270. A −90 is rejected, so a counter-clockwise quarter turn is sent as 270.
+- `asset-edit.repository.ts` stores `parameters` as jsonb exactly as posted. `PUT` deletes all existing edits first (`replaceAll`).
+- `server/src/utils/transform.ts` builds the matrix from `rotate(-angle)` in `transformation-matrix`, and `media.repository.ts` hands its `a, b, c, d` to sharp's `affine` as `[[a, b], [c, d]]`, which is the transpose and so rotates by `+angle`. With y pointing down that is clockwise: at 90° a pixel on the right ends up at the bottom.
+- The web editor sends the same values: `transform-manager.svelte.ts` normalises its rotation to 0–359 before saving.
+
+## Using it
+
+Everything happens in the browser. The CLI is a thin fallback over the same jobs.
+
+1. **Scope**: *Tellen* counts photos per year and per camera. Tick years and one camera, then *Gebruik selectie voor scan*.
+2. **Scan**: classifies the previews and writes only to `data/state.db`. You can stop it and start again; it resumes where it was.
+3. **Review**: each tile shows the original on the left and the photo after the proposed rotation on the right. Click or Space rejects. 1/2/3 sets 90/180/270 clockwise. Arrow keys move the selection, Enter confirms the page.
+4. **Toepassen**: rotates accepted photos with `PUT /assets/{id}/edits`, 20 at a time by default. Check them in Immich and in the phone app before doing the rest.
+5. **Toegepast**: undo per photo or all at once. Also lists photos that were skipped because they already had edits, with links to fix them by hand.
+
+| Command | Does | Writes to Immich? |
+|---|---|---|
+| `autorotate web [--no-browser] [--port N]` | web UI | via the page |
+| `autorotate stats` | count per year and camera | no |
+| `autorotate scan [--taken-after D] [--taken-before D] [--make M] [--model M] [--threshold T] [--rescan]` | classify | no |
+| `autorotate apply [--limit N] [--dry-run] [--no-album]` | rotate accepted photos | yes |
+| `autorotate undo --asset ID \| --all` | remove the rotation | yes |
+| `autorotate predict FILES…` | model on local files (phase 0) | no |
+| `autorotate try-rotate ID [--angle N]` | rotate one asset, wait, remove (phase 0) | yes, then reverted |
+
+Only one job runs at a time (`data/run.lock`, shared between web and CLI). Ctrl-C in the CLI finishes the current batch and stops.
+
+## Safety rules
+
+- Assets that already have edits in Immich are never touched (`skipped_edited`). Apply checks again right before the PUT, because a PUT replaces all edits.
+- Undo only deletes edits that are still exactly the single rotation this tool applied. If you added a crop afterwards, undo leaves it alone and says so.
+- A rescan skips photos that are accepted, rejected, applied or undone.
+- Every job checks the Immich version first and refuses anything other than major 3. The edit API is Beta and the search fields used here (`type`, `takenBefore`, `make`, `model`) are deprecated since v3.2.0. Before a v4 upgrade, port `Immich.search_body` to the `filter` object from `/api/spec`.
+
+The local page can change Immich, and any website you visit can send requests to 127.0.0.1. So the server binds to 127.0.0.1 only, rejects any `Host` other than `127.0.0.1:<port>` or `localhost:<port>`, needs the per-start token cookie (HttpOnly, SameSite=Strict), and requires an `X-Autorotate: 1` header on `/api/*` without serving CORS headers. A POST with a foreign `Origin` is rejected too. The API key never leaves the Python process.
+
+## Model
+
+[DuarteBarbosa/deep-image-orientation-detection](https://huggingface.co/DuarteBarbosa/deep-image-orientation-detection) (MIT), EfficientNetV2-S on 384×384 crops. Class *k* means the image needs a turn of 90·*k* degrees clockwise. That was checked against the training code: it rotates with PIL's `Transpose.ROTATE_90`, which is counter-clockwise. The `90° CW` comment on `ROTATIONS` in the upstream `config.py` is wrong.
+
+A verification pass turns each candidate by the proposed correction and asks the model again; `verified` means it then says upright. Verified candidates come first in review.
+
+Inference runs on the CPU (about 45 ms per photo on an M-series Mac). CoreML measured roughly 7× slower for this model. Override with `AUTOROTATE_PROVIDER=CoreMLExecutionProvider`.
+
+On 40 upright photos, each turned four ways, it scored 160/160, all candidates verified. Expect worse on old phone photos, food shot from above, documents and sky; that is what review is for.
+
+## Development
+
+```sh
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
+
+The tests run scan, apply, undo and the web server's security checks against a fake Immich (`tests/conftest.py`) and a stub classifier. They don't need the model or a server.
