@@ -4,6 +4,8 @@ Finds photos in Immich that are sideways or upside down, lets you review them in
 
 Runs on your own machine, next to a browser. Nothing is hosted, and the Immich API key stays in the local Python process.
 
+> **Status:** works as of December 2026, against Immich v3.4.2. It was written to fix one photo library, and I may not maintain it. Immich's edit API is still Beta and the search fields it uses are deprecated, so a future Immich release can break it. The tool refuses to run on any Immich major other than 3 rather than guess. Issues and pull requests are welcome, but there is no promise of a reply. Fork it freely.
+
 ## Setup
 
 ```sh
