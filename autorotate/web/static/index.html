@@ -74,14 +74,35 @@
           <option value="270">90° linksom</option>
         </select>
       </label>
+      <label>Grootte
+        <select id="review-size">
+          <option value="s">Klein</option>
+          <option value="m">Middel</option>
+          <option value="l">Groot</option>
+        </select>
+      </label>
       <span id="review-meta" class="muted"></span>
       <span class="spacer"></span>
       <button id="review-confirm">Pagina bevestigen ⏎</button>
     </div>
     <p class="muted small">Links het origineel, rechts na draaien. Klik of spatie = afwijzen. 1 / 2 / 3 = 90° / 180° / 270° rechtsom.
-      Pijltjes = selectie.</p>
+      Pijltjes = selectie. Z of dubbelklik = groot bekijken, Esc = terug.
+      Keuzes worden pas opgeslagen bij Pagina bevestigen; tot dan onthoudt deze browser ze.</p>
     <div id="review-grid" class="grid"></div>
   </section>
+
+  <div id="zoom" class="zoom" hidden>
+    <div class="zoom-bar">
+      <span id="zoom-info"></span>
+      <span class="spacer"></span>
+      <span class="muted small">1/2/3 hoek · spatie afwijzen · ← → vorige/volgende · Esc sluiten</span>
+      <button id="zoom-close" type="button">Sluiten</button>
+    </div>
+    <div class="zoom-pair">
+      <figure><img id="zoom-orig" alt="origineel"><figcaption>origineel</figcaption></figure>
+      <figure id="zoom-fixed-fig"><img id="zoom-fixed" alt="na draaien"><figcaption id="zoom-fixed-cap">gedraaid</figcaption></figure>
+    </div>
+  </div>
 
   <section id="tab-toepassen" class="tab">
     <div class="card">

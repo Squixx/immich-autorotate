@@ -254,34 +254,83 @@ function renderScanProgress(j, last) {
 
 // --- review -----------------------------------------------------------------
 
-const R = { items: [], sel: 0, decisions: new Map(), page: 0 };
+const R = { items: [], sel: 0, decisions: new Map(), page: 0, zoom: false };
+
+// Tile width and the image size the server renders for it.
+const SIZES = { s: { tile: "320px", img: 400 }, m: { tile: "520px", img: 800 }, l: { tile: "820px", img: 1440 } };
+function store(fn, fallback) { try { return fn(); } catch { return fallback; } }
+let sizeKey = store(() => localStorage.getItem("review-size"), null) || "s";
+if (!SIZES[sizeKey]) sizeKey = "s";
+const imgUrl = (id, angle, size = SIZES[sizeKey].img) => `/img/${id}?angle=${angle}&size=${size}`;
+
+function applySize() {
+  $("#review-size").value = sizeKey;
+  $("#review-grid").style.setProperty("--tile-min", SIZES[sizeKey].tile);
+}
+
+function setSize(k) {
+  sizeKey = k;
+  store(() => localStorage.setItem("review-size", k));
+  applySize();
+  R.items.forEach((it, i) => {
+    const t = tile(i);
+    if (t) $(".orig img", t).src = imgUrl(it.id, 0);
+    paint(i);
+  });
+}
+
+// Decisions not yet confirmed live only in the browser. They are kept in localStorage
+// so a reload or a server restart doesn't lose them; confirming the page clears them.
+const DRAFT = "review-draft";
+const readDraft = () => store(() => JSON.parse(localStorage.getItem(DRAFT) || "{}"), {});
+function writeDraft(id, val) {
+  const all = readDraft();
+  if (val) all[id] = val;
+  else Reflect.deleteProperty(all, id);
+  store(() => localStorage.setItem(DRAFT, JSON.stringify(all)));
+}
+function saveDraft(i) {
+  const it = R.items[i], d = R.decisions.get(it.id);
+  const isDefault = d.accept && d.angle === it.pred_angle;
+  writeDraft(it.id, isDefault ? null : { accept: d.accept, angle: d.angle });
+}
+function clearDraft(ids) {
+  const all = readDraft();
+  ids.forEach((id) => Reflect.deleteProperty(all, id));
+  store(() => localStorage.setItem(DRAFT, JSON.stringify(all)));
+}
 
 async function loadReview() {
+  applySize();
   const flt = $("#review-filter").value;
   const r = await guarded(() => api(`/api/review?page=${R.page}&filter=${encodeURIComponent(flt)}`));
   if (!r) return;
+  const draft = readDraft();
   R.items = r.items;
   R.sel = 0;
-  R.decisions = new Map(r.items.map((it) => [it.id, { accept: true, angle: it.pred_angle }]));
-  $("#review-meta").textContent = r.total
+  R.decisions = new Map(r.items.map((it) => [it.id, draft[it.id] || { accept: true, angle: it.pred_angle }]));
+  const restored = r.items.filter((it) => draft[it.id]).length;
+  $("#review-meta").textContent = (r.total
     ? `${fmtN(r.total)} te beoordelen${R.page ? `, pagina ${R.page + 1}` : ""}`
-    : "Niets te beoordelen.";
+    : "Niets te beoordelen.") + (restored ? ` (${restored} onbevestigde keuzes teruggezet)` : "");
   $("#review-confirm").disabled = !r.items.length;
   const g = $("#review-grid");
   g.innerHTML = r.items.map((it, i) => `
     <div class="tile" data-i="${i}">
       <div class="pair">
-        <figure class="imgbox orig"><img loading="lazy" alt="" src="/img/${it.id}?angle=0"><figcaption>origineel</figcaption></figure>
-        <figure class="imgbox fixed"><img loading="lazy" alt="" src="/img/${it.id}?angle=${it.pred_angle}"><figcaption>gedraaid</figcaption></figure>
+        <figure class="imgbox orig"><img loading="lazy" alt="" src="${imgUrl(it.id, 0)}"><figcaption>origineel</figcaption></figure>
+        <figure class="imgbox fixed"><img loading="lazy" alt="" src="${imgUrl(it.id, R.decisions.get(it.id).angle)}"><figcaption>gedraaid</figcaption></figure>
       </div>
-      <div class="meta"><span class="ang">${esc(angleName[it.pred_angle])}</span>
+      <div class="meta"><span class="ang"></span>
         <span>${it.verified ? '<span class="badge">verified</span> ' : ""}${Math.round(it.confidence * 100)}%</span></div>
       <div class="meta muted"><span>${esc(it.make || "")} ${esc(it.model || "")}</span><span>${esc((it.taken_at || "").slice(0, 10))}</span></div>
     </div>`).join("");
   $$(".tile", g).forEach((t) => {
     const i = +t.dataset.i;
-    t.addEventListener("click", () => { select(i); toggle(i); });
-    t.addEventListener("mouseenter", () => select(i));
+    // the second click of a double-click opens the big view instead of toggling back
+    t.addEventListener("click", (e) => { if (e.detail < 2) { select(i); toggle(i); } });
+    t.addEventListener("dblclick", () => { toggle(i); openZoom(i); });
+    t.addEventListener("mouseenter", () => { if (!R.zoom) select(i); });
   });
   paintAll();
 }
@@ -294,8 +343,9 @@ function paint(i) {
   t.classList.toggle("rejected", !d.accept);
   t.classList.toggle("selected", i === R.sel);
   $(".ang", t).textContent = angleName[d.angle] + (d.angle !== it.pred_angle ? " (aangepast)" : "");
-  const img = $(".fixed img", t), src = `/img/${it.id}?angle=${d.angle}`;
+  const img = $(".fixed img", t), src = imgUrl(it.id, d.angle);
   if (img.getAttribute("src") !== src) img.src = src;
+  if (R.zoom && i === R.sel) paintZoom();
 }
 function paintAll() { R.items.forEach((_, i) => paint(i)); }
 
@@ -310,6 +360,7 @@ function select(i) {
 function toggle(i) {
   const d = R.decisions.get(R.items[i].id);
   d.accept = !d.accept;
+  saveDraft(i);
   paint(i);
 }
 
@@ -317,14 +368,49 @@ function setAngle(i, a) {
   const d = R.decisions.get(R.items[i].id);
   d.angle = a;
   d.accept = true;
+  saveDraft(i);
   paint(i);
+}
+
+// --- full-screen compare ---
+
+function openZoom(i) {
+  R.zoom = true;
+  select(i);
+  $("#zoom").hidden = false;
+  paintZoom();
+}
+function closeZoom() {
+  R.zoom = false;
+  $("#zoom").hidden = true;
+  tile(R.sel)?.scrollIntoView({ block: "nearest" });
+}
+function paintZoom() {
+  const it = R.items[R.sel];
+  if (!it) return closeZoom();
+  const d = R.decisions.get(it.id);
+  const set = (el, src) => { if (el.getAttribute("src") !== src) el.src = src; };
+  set($("#zoom-orig"), imgUrl(it.id, 0, 1440));
+  set($("#zoom-fixed"), imgUrl(it.id, d.angle, 1440));
+  $("#zoom").classList.toggle("rejected", !d.accept);
+  $("#zoom-fixed-cap").textContent = d.accept ? `gedraaid: ${angleName[d.angle]}` : "afgewezen";
+  const bits = [`${R.sel + 1} / ${R.items.length}`, `${Math.round(it.confidence * 100)}%`];
+  if (it.verified) bits.push("verified");
+  if (it.make || it.model) bits.push(`${it.make || ""} ${it.model || ""}`.trim());
+  if (it.taken_at) bits.push(it.taken_at.slice(0, 10));
+  $("#zoom-info").textContent = bits.join(" · ");
+  // warm the browser cache for the next photo
+  const nx = R.items[R.sel + 1];
+  if (nx) for (const a of [0, R.decisions.get(nx.id).angle]) new Image().src = imgUrl(nx.id, a, 1440);
 }
 
 async function confirmPage() {
   if (!R.items.length) return;
+  if (R.zoom) closeZoom();
   const decisions = R.items.map((it) => ({ id: it.id, ...R.decisions.get(it.id) }));
   const r = await guarded(() => api("/api/review", { decisions }));
   if (!r) return;
+  clearDraft(decisions.map((d) => d.id));
   const acc = decisions.filter((d) => d.accept).length;
   flash(`${acc} geaccepteerd, ${decisions.length - acc} afgewezen.`);
   R.page = 0; // decided items leave the candidate list, so the next batch is page 0
@@ -340,12 +426,15 @@ function reviewKeys(e) {
   if (k === "Enter") { e.preventDefault(); confirmPage(); }
   else if (k === "1" || k === "2" || k === "3") setAngle(R.sel, { 1: 90, 2: 180, 3: 270 }[k]);
   else if (k === " " || k === "x") { e.preventDefault(); toggle(R.sel); }
+  else if (k === "z" || k === "Z") { e.preventDefault(); if (R.zoom) closeZoom(); else openZoom(R.sel); }
+  else if (k === "Escape" && R.zoom) { e.preventDefault(); closeZoom(); }
   else if (k === "ArrowRight") { e.preventDefault(); select(R.sel + 1); }
   else if (k === "ArrowLeft") { e.preventDefault(); select(R.sel - 1); }
+  else if (R.zoom) return;
   else if (k === "ArrowDown") { e.preventDefault(); select(Math.min(R.items.length - 1, R.sel + cols)); }
   else if (k === "ArrowUp") { e.preventDefault(); select(Math.max(0, R.sel - cols)); }
   else return;
-  tile(R.sel)?.scrollIntoView({ block: "nearest" });
+  if (!R.zoom) tile(R.sel)?.scrollIntoView({ block: "nearest" });
 }
 
 // --- toepassen --------------------------------------------------------------
@@ -443,6 +532,11 @@ $("#scope-use").addEventListener("click", useScope);
 $("#scanform").addEventListener("submit", startScan);
 $("#review-filter").addEventListener("change", () => { R.page = 0; loadReview(); });
 $("#review-confirm").addEventListener("click", confirmPage);
+$("#review-size").addEventListener("change", (e) => { setSize(e.target.value); e.target.blur(); });
+$("#zoom-close").addEventListener("click", closeZoom);
+$("#zoom").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget || e.target.classList.contains("zoom-pair")) closeZoom();
+});
 $("#apply-limit").addEventListener("input", () => { updateApplyButton(); loadApply(); });
 $("#apply-start").addEventListener("click", askApply);
 $("#apply-yes").addEventListener("click", doApply);

@@ -37,7 +37,7 @@ log = logging.getLogger("autorotate.web")
 STATIC = Path(__file__).parent / "static"
 COOKIE = "autorotate_session"
 UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-VIEW_SIZE = 400
+VIEW_SIZES = (400, 800, 1440)  # 1440 is the size of the Immich preview itself
 
 
 class State:
@@ -312,10 +312,11 @@ def create_app(state: State) -> FastAPI:
     # --- images -------------------------------------------------------------
 
     @app.get("/img/{asset_id}")
-    async def img(asset_id: str, angle: int = 0) -> Response:
-        if not UUID.match(asset_id) or angle not in (0, 90, 180, 270):
+    async def img(asset_id: str, angle: int = 0, size: int = 400) -> Response:
+        if not UUID.match(asset_id) or angle not in (0, 90, 180, 270) or size not in VIEW_SIZES:
             raise HTTPException(404)
-        view = config.DATA_DIR / "cache" / "view" / f"{asset_id}_{angle}.jpg"
+        suffix = "" if size == 400 else f"_{size}"
+        view = config.DATA_DIR / "cache" / "view" / f"{asset_id}_{angle}{suffix}.jpg"
         if not view.exists():
             src = config.DATA_DIR / "cache" / f"{asset_id}.jpg"
             if not src.exists():
@@ -331,7 +332,7 @@ def create_app(state: State) -> FastAPI:
                     src.write_bytes(await state.immich.preview(asset_id))
                 except (ImmichError, httpx.HTTPError) as e:
                     raise HTTPException(502, str(e)) from None
-            await asyncio.to_thread(_render_view, src, view, angle)
+            await asyncio.to_thread(_render_view, src, view, angle, size)
         return FileResponse(
             view, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"}
         )
@@ -339,10 +340,10 @@ def create_app(state: State) -> FastAPI:
     return app
 
 
-def _render_view(src: Path, dst: Path, angle: int) -> None:
+def _render_view(src: Path, dst: Path, angle: int, size: int) -> None:
     img = model.load_image(src.read_bytes())
     img = model.rotate_cw(img, angle)
-    img.thumbnail((VIEW_SIZE, VIEW_SIZE), Image.Resampling.LANCZOS)
+    img.thumbnail((size, size), Image.Resampling.LANCZOS)
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85)
     tmp = dst.with_suffix(".tmp")

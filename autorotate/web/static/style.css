@@ -13,6 +13,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, sans-serif; }
 a { color: var(--sel); }
 h2 { font-size: 15px; margin: 1.4rem 0 .5rem; }
@@ -77,7 +78,20 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tile.rejected { border-color: var(--danger); }
 .tile.rejected img { opacity: .35; }
 .tile.rejected::after { content: "afgewezen"; position: absolute; top: .4rem; left: .4rem; background: var(--danger); color: #fff; font-size: 11px; padding: .1rem .4rem; border-radius: 4px; }
-#review-grid { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
+#review-grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--tile-min, 320px), 100%), 1fr)); }
+
+.zoom { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; background: #000e; color: #fff; }
+.zoom-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .6rem 1rem; }
+.zoom-bar .muted { color: #bbb; }
+.zoom-pair { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; padding: 0 1rem 1rem; }
+.zoom-pair figure { position: relative; margin: 0; min-height: 0; display: flex; align-items: center; justify-content: center; border: 3px solid transparent; border-radius: 6px; }
+.zoom-pair img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.zoom-pair figcaption { position: absolute; top: .5rem; left: .5rem; background: #000a; padding: .1rem .45rem; border-radius: 4px; font-size: 12px; }
+.zoom.rejected #zoom-fixed-fig { border-color: var(--danger); }
+.zoom.rejected #zoom-fixed { opacity: .35; }
+@media (max-width: 700px) {
+  .zoom-pair { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+}
 .tile .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .tile figure.imgbox { position: relative; margin: 0; }
 .tile figcaption { position: absolute; bottom: .3rem; left: .3rem; background: #000a; color: #fff; font-size: 11px; padding: .05rem .35rem; border-radius: 4px; }

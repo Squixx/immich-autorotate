@@ -96,6 +96,9 @@ def test_full_flow(client, fake):
 
     r = client.get(f"/img/{side}?angle=90")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    big = client.get(f"/img/{side}?angle=90&size=1440")
+    assert big.status_code == 200 and big.headers["content-type"] == "image/jpeg"
+    assert client.get(f"/img/{side}?angle=90&size=5000").status_code == 404
     assert client.get("/img/../../etc/passwd").status_code == 404
     assert client.get("/img/00000000-0000-4000-8000-000000000000").status_code == 404
 

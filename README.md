@@ -43,7 +43,7 @@ Everything happens in the browser. The CLI is a thin fallback over the same jobs
 
 1. **Scope**: *Tellen* counts photos per year and per camera. Tick years and one camera, then *Gebruik selectie voor scan*.
 2. **Scan**: classifies the previews and writes only to `data/state.db`. You can stop it and start again; it resumes where it was.
-3. **Review**: each tile shows the original on the left and the photo after the proposed rotation on the right. Click or Space rejects. 1/2/3 sets 90/180/270 clockwise. Arrow keys move the selection, Enter confirms the page.
+3. **Review**: each tile shows the original on the left and the photo after the proposed rotation on the right. *Grootte* switches between small, medium and large tiles. Z or a double-click opens the selected photo full-screen, original and result side by side at preview resolution; ←/→ go to the previous/next photo there and Esc closes it. Click or Space rejects. 1/2/3 sets 90/180/270 clockwise. Arrow keys move the selection, Enter confirms the page.
 4. **Toepassen**: rotates accepted photos with `PUT /assets/{id}/edits`, 20 at a time by default. Check them in Immich and in the phone app before doing the rest.
 5. **Toegepast**: undo per photo or all at once. Also lists photos that were skipped because they already had edits, with links to fix them by hand.
 
@@ -58,6 +58,17 @@ Everything happens in the browser. The CLI is a thin fallback over the same jobs
 | `autorotate try-rotate ID [--angle N]` | rotate one asset, wait, remove (phase 0) | yes, then reverted |
 
 Only one job runs at a time (`data/run.lock`, shared between web and CLI). Ctrl-C in the CLI finishes the current batch and stops.
+
+### What survives a restart
+
+Everything lives in `data/`, so stopping the server, closing the laptop or rebooting loses nothing that was finished:
+
+- **Scan results**: every photo's outcome (upright, candidate, skipped, error) goes to `data/state.db` after each batch of 64. A scan that dies mid-batch loses at most that batch. Start the scan again and it skips every photo already in the database, except ones that errored.
+- **Review decisions**: accepted and rejected photos are written when you press *Pagina bevestigen*. Rejected ones never come back, not even with *rescan*. Choices on a page you haven't confirmed yet are kept in the browser (localStorage) and restored when the page reloads.
+- **Applied rotations** are recorded per photo right after Immich accepts them.
+- **Model and previews**: the model and the cached candidate previews stay in `data/`, so a restart doesn't download them again.
+
+What doesn't survive: the running job itself (it is marked *interrupted*; start it again), and the login token, which is new on every start. Use the URL `autorotate web` prints.
 
 ## Safety rules
 
