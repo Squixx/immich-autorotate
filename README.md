@@ -1,6 +1,8 @@
 # immich-autorotate
 
-Finds photos in Immich that are sideways or upside down, lets you review them in a local web page, and fixes them through Immich's non-destructive edit API. Originals, checksums and dedup stay as they are. Nothing in Immich changes until you accept a photo.
+Finds photos in Immich that are sideways or upside down, lets you review them in a local web page, and fixes them through Immich's non-destructive edit API. Nothing in Immich changes until you accept a photo and press Apply.
+
+**Expect to review every candidate.** On my library (about 63,000 photos scanned, mostly from phones) roughly one photo in seven came out as a candidate, and only about half of the ones I reviewed were actually crooked: 302 accepted, 227 rejected. The tool finds them; you decide. See [Model](#model) for which photos fool it.
 
 Runs on your own machine, next to a browser. Nothing is hosted, and the Immich API key stays in the local Python process.
 
@@ -27,7 +29,7 @@ The model (80.6 MB, sha256-pinned) downloads into `data/` on the first scan.
 
 ## Phase 0: check before trusting it
 
-1. Rotation direction in Immich. Pick a photo without edits and run `uv run autorotate try-rotate <asset-id>`. It applies `angle: 90` and waits. The photo must have turned **clockwise** in the Immich web UI. Press Enter and the edit is removed again.
+1. Rotation direction in Immich. Pick a photo without edits and run `uv run autorotate try-rotate <asset-id>`. It applies `angle: 90` and waits. The photo must have turned **clockwise** in the Immich web UI. Give Immich a moment and reload: the rotated preview is made by a background job (see [What a rotation does in Immich](#what-a-rotation-does-in-immich)). Press Enter and the edit is removed again.
 2. The model on your own photos: `uv run autorotate predict ~/some/crooked/*.jpg ~/some/upright/*.jpg`. This runs locally and talks to no one.
 
 If step 1 turns counter-clockwise, swap the 90/270 mapping in `autorotate/model.py` (`ANGLES`) before going further.
@@ -46,7 +48,7 @@ Everything happens in the browser. The CLI is a thin fallback over the same jobs
 1. **Scope**: *Count* counts photos per year and per camera. Tick years and one camera, then *Use selection for scan*.
 2. **Scan**: classifies the previews and writes only to `data/state.db`. You can stop it and start again; it resumes where it was.
 3. **Review**: one long list, most confident first, that loads more as you scroll. Each tile shows the original on the left and the photo after the proposed rotation on the right; *Size* switches between small, medium and large tiles. Enter (or *✓ Accept*) accepts the selected photo and X, Space (or *✗ Reject*) rejects it. Either one is saved straight away and the photo leaves the list. 1/2/3 set 90/180/270 clockwise before you accept. Backspace, Ctrl/⌘-Z or *↶ Undo* takes back the last choice and puts the photo back where it was. Z or a double-click opens the selected photo full-screen, original and result side by side at preview resolution; the same keys work there and move on to the next photo, ←/→ browse without deciding, and Esc closes the view.
-4. **Apply**: rotates accepted photos with `PUT /assets/{id}/edits`, 20 at a time by default. Check them in Immich and in the phone app before doing the rest.
+4. **Apply**: rotates accepted photos with `PUT /assets/{id}/edits`, 20 at a time by default, and adds them to the "Auto-rotated" album. Check the first ones in Immich and in the phone app before doing the rest. Immich shows them straight only once its background job has made the new previews, which can lag behind a large apply.
 5. **Applied**: undo per photo or all at once. Also lists photos that were skipped because they already had edits, with links to fix them by hand.
 6. **Can't fix**: crooked photos that Immich refuses to edit. See below.
 
@@ -77,6 +79,19 @@ Everything lives in `data/`, so stopping the server, closing the laptop or reboo
 
 What doesn't survive: the running job itself (it is marked *interrupted*; start it again), and the login token, which is new on every start. Use the URL `autorotate web` prints.
 
+### What a rotation does in Immich
+
+The tool never uploads or changes a file. Apply stores one edit, a rotation, on the existing asset in Immich's database (`PUT /assets/{id}/edits`). Then Immich:
+
+- keeps the original file byte for byte, so its checksum and duplicate detection don't change;
+- keeps one asset: no copy appears in the timeline;
+- renders rotated versions of its own preview files (thumbnail, preview, full size), marked as edited, next to the ones it had;
+- shows those rotated versions in the web UI, the app and shared links. A download still gives the original unless you ask for the edited version.
+
+The rotated previews come from a job on Immich's editor queue, which handles one photo at a time. Until it reaches a photo, Immich keeps showing the old, crooked preview, while its editor already shows the photo straight. After applying a few thousand photos this can take a while; reload the photo later. Undo removes the edit, and Immich goes back to the original previews the same way.
+
+The extra disk space is those rendered previews, about one extra JPEG at full resolution per rotated photo.
+
 ### Photos Immich won't edit
 
 Immich v3.4.2 refuses edits on live photos (any photo with a linked motion video, which includes Pixel motion photos), panoramas, GIFs and SVGs (`AssetService.editAsset`). The Immich web editor goes through the same check, so there is no way around it from this side.
@@ -102,7 +117,7 @@ Review shows the most confident candidates first. Confidence is not correctness:
 
 Inference runs on the CPU (about 45 ms per photo on an M-series Mac). CoreML measured roughly 7× slower for this model. Override with `AUTOROTATE_PROVIDER=CoreMLExecutionProvider`.
 
-On 40 upright photos, each turned four ways, it scored 160/160. Expect worse on old phone photos, food shot from above, documents and sky; that is what review is for.
+On 40 upright photos, each turned four ways, it scored 160/160. That test only uses clean photos with a known answer. On a real library, where almost everything is already upright, the candidates are where its mistakes collect: about half of mine were wrong (see the top of this page). Expect the most mistakes on photos shot from above (food, tables, documents, floors), sky, and old or low-resolution phone photos. Review is sorted most confident first, so expect more wrong ones further down the list.
 
 ## Development
 
@@ -112,3 +127,7 @@ uv run ruff check . && uv run ruff format --check .
 ```
 
 The tests run scan, apply, undo and the web server's security checks against a fake Immich (`tests/conftest.py`) and a stub classifier. They don't need the model or a server.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The model it downloads is MIT too, from its own author.

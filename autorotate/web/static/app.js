@@ -608,7 +608,7 @@ function renderApplyResult(last) {
   box.innerHTML = `${t("apply.resultHtml", { applied: r.applied?.length ?? 0, skipped: r.skipped_edited?.length ?? 0, errors: r.errors ?? 0 })}
     ${r.cant_fix?.length ? `<p>${t("apply.cantFixHtml", { n: r.cant_fix.length })}</p>` : ""}
     ${r.album_error ? `<div class="bad">Album: ${esc(r.album_error)}</div>` : ""}
-    <p class="muted small">${esc(t("apply.check"))}</p>
+    <p class="muted small">${esc(t("apply.check"))} ${esc(t("applied.lag"))}</p>
     <ul class="links">${(r.applied || []).map((id) => `<li><a href="${esc(base)}/photos/${esc(id)}" target="_blank" rel="noopener">${esc(id)}</a></li>`).join("")}</ul>
     ${last.errors?.length ? errorList(last.errors) : ""}`;
 }

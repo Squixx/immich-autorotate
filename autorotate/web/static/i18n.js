@@ -160,6 +160,7 @@ const I18N = {
     "apply.failed": "Failed: {err}",
     "apply.resultHtml": "<b>{applied} rotated</b>, {skipped} skipped (already had edits), {errors} errors.",
     "apply.check": "Check them in Immich and in the app on your phone.",
+    "applied.lag": "Immich makes the rotated previews afterwards in a background job, one photo at a time. Until it gets to a photo, Immich still shows it crooked, while its editor already shows it straight. Reload the photo in Immich a little later.",
 
     "applied.introHtml": "<b>{n}</b> photos rotated by this tool.",
     "applied.introHtml_one": "<b>1</b> photo rotated by this tool.",
@@ -334,6 +335,7 @@ const I18N = {
     "apply.failed": "Mislukt: {err}",
     "apply.resultHtml": "<b>{applied} gedraaid</b>, {skipped} overgeslagen (had al edits), {errors} fouten.",
     "apply.check": "Controleer ze in Immich én in de app op je telefoon.",
+    "applied.lag": "Immich maakt de gedraaide voorbeelden daarna in een achtergrondtaak, één foto tegelijk. Tot die bij een foto is, toont Immich hem nog scheef, terwijl de editor hem al recht laat zien. Laad de foto in Immich iets later opnieuw.",
 
     "applied.introHtml": "<b>{n}</b> foto's gedraaid door deze tool.",
     "applied.introHtml_one": "<b>1</b> foto gedraaid door deze tool.",
