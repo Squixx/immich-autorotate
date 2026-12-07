@@ -95,8 +95,6 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .zoom-angles button.current { background: #fff2; border-color: #fff; }
 .zoom kbd { font: 11px ui-monospace, monospace; padding: .05rem .3rem; margin-left: .3rem; border: 1px solid currentColor; border-radius: 3px; opacity: .7; }
 .zoom-bar button.secondary { color: #fff; border-color: #fff5; }
-.zoom.rejected #zoom-fixed-fig { border-color: var(--danger); }
-.zoom.rejected #zoom-fixed { opacity: .35; }
 @media (max-width: 700px) {
   .zoom-pair { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
 }
@@ -107,6 +105,7 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tile.rejected .orig img { opacity: 1; }
 .tile .actions { padding: 0 .45rem .45rem; display: flex; gap: .4rem; align-items: center; font-size: 12px; }
 .tile .err { padding: 0 .45rem .4rem; font-size: 11px; color: var(--danger); }
+#review-more { height: 1px; }
 .tile .warn { padding: 0 .45rem .4rem; font-size: 11px; color: var(--warn); }
 #zoom-blocker { color: var(--warn); }
 ul.links { padding-left: 1.2rem; }

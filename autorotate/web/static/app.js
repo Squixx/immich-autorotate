@@ -113,7 +113,8 @@ function onJobFinished(last) {
   if (last.kind === "stats") loadStats();
   if (last.kind === "apply") { renderApplyResult(last); loadApply(); }
   if (last.kind === "undo") loadApplied();
-  if (S.tab === "review") loadReview();
+  // a scan adds candidates; don't reset the list under an open full-screen view
+  if (S.tab === "review" && last.kind === "scan" && !R.zoom) loadReview();
 }
 
 // --- tabs -------------------------------------------------------------------
@@ -267,8 +268,15 @@ function renderScanProgress(j, last) {
 }
 
 // --- review -----------------------------------------------------------------
+//
+// Every decision is saved the moment it's made and the photo leaves the list. The undo
+// stack puts it back. Accepted photos wait on the Apply tab: nothing here touches Immich.
 
-const R = { items: [], sel: 0, decisions: new Map(), page: 0, zoom: false };
+const R = {
+  items: [], sel: 0, angles: new Map(), total: 0, cursor: null, end: false,
+  loading: null, gen: 0, zoom: false, q: Promise.resolve(),
+};
+const BATCH = 48;
 
 // Tile width and the image size the server renders for it.
 const SIZES = { s: { tile: "320px", img: 400 }, m: { tile: "520px", img: 800 }, l: { tile: "820px", img: 1440 } };
@@ -287,110 +295,197 @@ function setSize(k) {
   store(() => localStorage.setItem("review-size", k));
   applySize();
   R.items.forEach((it, i) => {
-    const el = tile(i);
+    const el = tileOf(it.id);
     if (el) $(".orig img", el).src = imgUrl(it.id, 0);
     paint(i);
   });
 }
 
-// Decisions not yet confirmed live only in the browser. They are kept in localStorage
-// so a reload or a server restart doesn't lose them; confirming the page clears them.
-const DRAFT = "review-draft";
-const readDraft = () => store(() => JSON.parse(localStorage.getItem(DRAFT) || "{}"), {});
-function writeDraft(id, val) {
-  const all = readDraft();
-  if (val) all[id] = val;
-  else Reflect.deleteProperty(all, id);
-  store(() => localStorage.setItem(DRAFT, JSON.stringify(all)));
-}
-function saveDraft(i) {
-  const it = R.items[i], d = R.decisions.get(it.id);
-  const isDefault = d.accept && d.angle === it.pred_angle;
-  writeDraft(it.id, isDefault ? null : { accept: d.accept, angle: d.angle });
-}
-function clearDraft(ids) {
-  const all = readDraft();
-  ids.forEach((id) => Reflect.deleteProperty(all, id));
-  store(() => localStorage.setItem(DRAFT, JSON.stringify(all)));
+// The undo stack lives in localStorage, so a reload or a server restart can still take
+// back the last few hundred choices.
+const UNDO = "review-undo";
+const undoStack = store(() => JSON.parse(localStorage.getItem(UNDO) || "[]"), []);
+const saveUndo = () => store(() => localStorage.setItem(UNDO, JSON.stringify(undoStack.slice(-300))));
+store(() => localStorage.removeItem("review-draft")); // per-page drafts from before
+
+const angleOf = (it) => R.angles.get(it.id) ?? it.pred_angle;
+const tileOf = (id) => $(`#review-grid .tile[data-id="${id}"]`);
+const indexOf = (id) => R.items.findIndex((it) => it.id === id);
+
+function updateMeta() {
+  $("#review-meta").textContent = R.total ? t("review.meta", { n: R.total }) : t("review.none");
+  const n = undoStack.length;
+  for (const b of [$("#review-undo"), $("#zoom-undo")]) {
+    b.textContent = n ? t("review.undoN", { n }) : t("review.undo");
+    b.disabled = !n;
+  }
 }
 
 async function loadReview() {
   applySize();
-  const flt = $("#review-filter").value;
-  const r = await guarded(() => api(`/api/review?page=${R.page}&filter=${encodeURIComponent(flt)}`));
-  if (!r) return;
-  const draft = readDraft();
-  R.items = r.items;
-  R.sel = 0;
-  R.decisions = new Map(r.items.map((it) => [it.id, draft[it.id] || { accept: true, angle: it.pred_angle }]));
-  const restored = r.items.filter((it) => draft[it.id]).length;
-  $("#review-meta").textContent = (r.total
-    ? t("review.meta", { n: r.total }) + (R.page ? t("review.page", { p: R.page + 1 }) : "")
-    : t("review.none")) + (restored ? t("review.restored", { n: restored }) : "");
-  $("#review-confirm").disabled = !r.items.length;
-  const g = $("#review-grid");
+  await R.q; // decisions still on their way would otherwise come back as candidates
+  R.gen++;
+  Object.assign(R, { items: [], sel: 0, total: 0, cursor: null, end: false, loading: null });
+  R.angles.clear();
+  $("#review-grid").innerHTML = "";
+  await loadMore(true);
+  select(0);
+}
+
+function loadMore(first = false) {
+  if (R.end) return Promise.resolve();
+  if (R.loading) return R.loading;
+  const gen = R.gen;
+  const flt = encodeURIComponent($("#review-filter").value);
+  const after = R.cursor ? `&after=${R.cursor}` : "";
+  R.loading = guarded(() => api(`/api/review?filter=${flt}&limit=${BATCH}${after}`)).then((r) => {
+    if (gen !== R.gen) return;
+    R.loading = null;
+    if (!r) return;
+    // The cursor is the last photo fetched, not the last one still listed: a decided
+    // photo keeps its place in the order, so nothing is skipped or fetched twice.
+    if (r.items.length) R.cursor = r.items[r.items.length - 1].id;
+    R.end = r.items.length < BATCH;
+    if (first) R.total = r.total;
+    const have = new Set(R.items.map((it) => it.id));
+    const fresh = r.items.filter((it) => !have.has(it.id));
+    R.items.push(...fresh);
+    $("#review-grid").insertAdjacentHTML("beforeend", fresh.map(tileHtml).join(""));
+    fresh.forEach((it) => paint(indexOf(it.id)));
+    updateMeta();
+    if (!R.zoom && moreInView()) loadMore();
+  });
+  return R.loading;
+}
+
+const moreInView = () => S.tab === "review" && $("#review-more").getBoundingClientRect().top < innerHeight + 1200;
+
+function tileHtml(it) {
   const cap = { orig: esc(t("original")), fixed: esc(t("rotated")) };
-  g.innerHTML = r.items.map((it, i) => `
-    <div class="tile" data-i="${i}">
+  return `
+    <div class="tile" data-id="${esc(it.id)}">
       <div class="pair">
         <figure class="imgbox orig"><img loading="lazy" alt="" src="${imgUrl(it.id, 0)}"><figcaption>${cap.orig}</figcaption></figure>
-        <figure class="imgbox fixed"><img loading="lazy" alt="" src="${imgUrl(it.id, R.decisions.get(it.id).angle)}"><figcaption>${cap.fixed}</figcaption></figure>
+        <figure class="imgbox fixed"><img loading="lazy" alt="" src="${imgUrl(it.id, angleOf(it))}"><figcaption>${cap.fixed}</figcaption></figure>
       </div>
-      <div class="meta"><span class="ang"></span>
-        <span>${Math.round(it.confidence * 100)}%</span></div>
+      <div class="meta"><span class="ang"></span><span>${Math.round(it.confidence * 100)}%</span></div>
       <div class="meta muted"><span>${esc(it.make || "")} ${esc(it.model || "")}</span><span>${esc((it.taken_at || "").slice(0, 10))}</span></div>
       ${it.blocker ? `<div class="warn">${esc(t("review.blocked", { reason: blockerName(it.blocker) }))}</div>` : ""}
-    </div>`).join("");
-  $$(".tile", g).forEach((el) => {
-    const i = +el.dataset.i;
-    // the second click of a double-click opens the big view instead of toggling back
-    el.addEventListener("click", (e) => { if (e.detail < 2) { select(i); toggle(i); } });
-    el.addEventListener("dblclick", () => { toggle(i); openZoom(i); });
-    el.addEventListener("mouseenter", () => { if (!R.zoom) select(i); });
-  });
-  paintAll();
+      <div class="actions">
+        <button type="button" class="small danger" data-decide="0">${esc(t("zoom.reject"))}</button>
+        <span class="spacer"></span>
+        <button type="button" class="small" data-decide="1">${esc(t("zoom.accept"))}</button>
+      </div>
+    </div>`;
 }
-
-function tile(i) { return $(`#review-grid .tile[data-i="${i}"]`); }
 
 function paint(i) {
-  const it = R.items[i], d = R.decisions.get(it.id), el = tile(i);
-  if (!el) return;
-  el.classList.toggle("rejected", !d.accept);
-  el.classList.toggle("selected", i === R.sel);
-  $(".ang", el).textContent = angleName(d.angle) + (d.angle !== it.pred_angle ? t("review.adjusted") : "");
-  const img = $(".fixed img", el), src = imgUrl(it.id, d.angle);
-  if (img.getAttribute("src") !== src) img.src = src;
+  const it = R.items[i];
+  if (!it) return;
+  const el = tileOf(it.id), a = angleOf(it);
+  if (el) {
+    el.classList.toggle("selected", i === R.sel);
+    $(".ang", el).textContent = angleName(a) + (a !== it.pred_angle ? t("review.adjusted") : "");
+    const img = $(".fixed img", el), src = imgUrl(it.id, a);
+    if (img.getAttribute("src") !== src) img.src = src;
+  }
   if (R.zoom && i === R.sel) paintZoom();
 }
-function paintAll() { R.items.forEach((_, i) => paint(i)); }
 
 function select(i) {
-  if (i < 0 || i >= R.items.length) return;
+  if (!R.items.length) return;
+  i = Math.max(0, Math.min(i, R.items.length - 1));
   const prev = R.sel;
   R.sel = i;
   paint(prev);
   paint(i);
-}
-
-function toggle(i) {
-  const d = R.decisions.get(R.items[i].id);
-  d.accept = !d.accept;
-  saveDraft(i);
-  paint(i);
+  if (R.items.length - i < 12) loadMore();
 }
 
 function setAngle(i, a) {
-  const d = R.decisions.get(R.items[i].id);
-  d.angle = a;
-  d.accept = true;
-  saveDraft(i);
+  const it = R.items[i];
+  if (!it) return;
+  R.angles.set(it.id, a);
   paint(i);
+}
+
+// Requests go out one after another, so an undo can never overtake the save it undoes.
+function enqueue(fn) {
+  const p = R.q.then(fn);
+  R.q = p.catch(() => {});
+  return p;
+}
+
+function decide(i, accept) {
+  const it = R.items[i];
+  if (!it) return;
+  const angle = angleOf(it);
+  R.items.splice(i, 1);
+  tileOf(it.id)?.remove();
+  R.total = Math.max(0, R.total - 1);
+  undoStack.push({ item: it, index: i, accept, angle });
+  saveUndo();
+  afterChange(i);
+  enqueue(() => api("/api/review", { decisions: [{ id: it.id, accept, angle }] })).then(
+    (r) => { if (r.cant_fix) flash(t("review.toCantFix")); },
+    (e) => {
+      // Not saved: take it off the stack and put the photo back.
+      const k = undoStack.findIndex((u) => u.item.id === it.id);
+      if (k >= 0) undoStack.splice(k, 1);
+      saveUndo();
+      restore(it, i, angle);
+      flash(e.message, "error");
+    },
+  );
+}
+
+async function afterChange(i) {
+  if (!R.items.length && !R.end) await loadMore();
+  if (!R.items.length) {
+    updateMeta();
+    if (R.zoom) closeZoom();
+    flash(t("review.allDone"));
+    return;
+  }
+  R.sel = -1; // the old index now holds the next photo; paint it as selected
+  select(i);
+  updateMeta();
+  if (!R.zoom) tileOf(R.items[R.sel].id)?.scrollIntoView({ block: "nearest" });
+}
+
+function restore(it, index, angle) {
+  if (indexOf(it.id) >= 0) return;
+  const i = Math.min(index, R.items.length);
+  R.items.splice(i, 0, it);
+  R.angles.set(it.id, angle);
+  const next = R.items[i + 1] && tileOf(R.items[i + 1].id);
+  if (next) next.insertAdjacentHTML("beforebegin", tileHtml(it));
+  else $("#review-grid").insertAdjacentHTML("beforeend", tileHtml(it));
+  R.total++;
+  R.sel = -1;
+  select(i);
+  updateMeta();
+  if (!R.zoom) tileOf(it.id)?.scrollIntoView({ block: "nearest" });
+}
+
+function undo() {
+  const u = undoStack.pop();
+  if (!u) { flash(t("review.nothingToUndo")); return; }
+  saveUndo();
+  updateMeta();
+  enqueue(() => api("/api/review/undo", { id: u.item.id })).then(
+    (r) => {
+      restore({ ...u.item, ...r.item }, u.index, u.angle);
+      flash(t("review.undone"));
+    },
+    (e) => flash(e.message, "error"),
+  );
 }
 
 // --- full-screen compare ---
 
 function openZoom(i) {
+  if (!R.items.length) return;
   R.zoom = true;
   select(i);
   $("#zoom").hidden = false;
@@ -399,75 +494,70 @@ function openZoom(i) {
 function closeZoom() {
   R.zoom = false;
   $("#zoom").hidden = true;
-  tile(R.sel)?.scrollIntoView({ block: "nearest" });
+  const it = R.items[R.sel];
+  if (it) tileOf(it.id)?.scrollIntoView({ block: "nearest" });
 }
 function paintZoom() {
   const it = R.items[R.sel];
   if (!it) return closeZoom();
-  const d = R.decisions.get(it.id);
+  const a = angleOf(it);
   const set = (el, src) => { if (el.getAttribute("src") !== src) el.src = src; };
   set($("#zoom-orig"), imgUrl(it.id, 0, 1440));
-  set($("#zoom-fixed"), imgUrl(it.id, d.angle, 1440));
-  $("#zoom").classList.toggle("rejected", !d.accept);
-  $("#zoom-fixed-cap").textContent = d.accept ? t("zoom.rotatedAs", { angle: angleName(d.angle) }) : t("rejected");
-  $$(".zoom-angles button").forEach((b) => b.classList.toggle("current", +b.dataset.angle === d.angle));
-  const bits = [`${R.sel + 1} / ${R.items.length}`, `${Math.round(it.confidence * 100)}%`];
+  set($("#zoom-fixed"), imgUrl(it.id, a, 1440));
+  $("#zoom-fixed-cap").textContent = t("zoom.rotatedAs", { angle: angleName(a) });
+  $$(".zoom-angles button").forEach((b) => b.classList.toggle("current", +b.dataset.angle === a));
+  const bits = [`${fmtN(R.sel + 1)} / ${fmtN(R.total)}`, `${Math.round(it.confidence * 100)}%`];
   if (it.make || it.model) bits.push(`${it.make || ""} ${it.model || ""}`.trim());
   if (it.taken_at) bits.push(it.taken_at.slice(0, 10));
   $("#zoom-info").textContent = bits.join(" · ");
   $("#zoom-blocker").textContent = it.blocker ? t("review.blocked", { reason: blockerName(it.blocker) }) : "";
-  // warm the browser cache for the next photo
-  const nx = R.items[R.sel + 1];
-  if (nx) for (const a of [0, R.decisions.get(nx.id).angle]) new Image().src = imgUrl(nx.id, a, 1440);
-}
-
-// Decide the photo in the big view and move on. After the last one, go back to the
-// grid so the whole page can be checked once more before confirming it.
-function decideAndNext(accept) {
-  const d = R.decisions.get(R.items[R.sel].id);
-  if (d.accept !== accept) toggle(R.sel);
-  if (R.sel < R.items.length - 1) {
-    select(R.sel + 1);
-    return;
+  // warm the browser cache for the next two photos
+  for (const nx of R.items.slice(R.sel + 1, R.sel + 3)) {
+    for (const x of [0, angleOf(nx)]) new Image().src = imgUrl(nx.id, x, 1440);
   }
-  closeZoom();
-  flash(t("review.last"));
-}
-
-async function confirmPage() {
-  if (!R.items.length) return;
-  if (R.zoom) closeZoom();
-  const decisions = R.items.map((it) => ({ id: it.id, ...R.decisions.get(it.id) }));
-  const r = await guarded(() => api("/api/review", { decisions }));
-  if (!r) return;
-  clearDraft(decisions.map((d) => d.id));
-  const acc = decisions.filter((d) => d.accept).length;
-  flash(t("review.saved", { acc, rej: decisions.length - acc }) +
-    (r.cant_fix ? t("review.savedCantFix", { n: r.cant_fix }) : ""));
-  R.page = 0; // decided items leave the candidate list, so the next batch is page 0
-  await loadReview();
-  refreshStatus();
-  window.scrollTo({ top: 0 });
 }
 
 function reviewKeys(e) {
-  if (S.tab !== "review" || e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey) return;
-  const cols = Math.max(1, Math.round($("#review-grid").clientWidth / (tile(0)?.offsetWidth || 200)));
+  if (S.tab !== "review" || e.target.closest("input, select, textarea")) return;
   const k = e.key;
-  if (R.zoom && (k === "Enter" || k === "a")) { e.preventDefault(); decideAndNext(true); return; }
-  if (R.zoom && (k === "x" || k === "Backspace")) { e.preventDefault(); decideAndNext(false); return; }
-  if (k === "Enter") { e.preventDefault(); confirmPage(); }
-  else if (k === "1" || k === "2" || k === "3") setAngle(R.sel, { 1: 90, 2: 180, 3: 270 }[k]);
-  else if (k === " " || k === "x") { e.preventDefault(); toggle(R.sel); }
+  if ((e.metaKey || e.ctrlKey) && (k === "z" || k === "Z") && !e.shiftKey) { e.preventDefault(); undo(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const cols = Math.max(1, Math.round($("#review-grid").clientWidth / ($("#review-grid .tile")?.offsetWidth || 200)));
+  if (k === "Enter" || k === "a") { e.preventDefault(); decide(R.sel, true); return; }
+  if (k === "x" || k === " " || k === "Delete") { e.preventDefault(); decide(R.sel, false); return; }
+  if (k === "Backspace" || k === "u") { e.preventDefault(); undo(); return; }
+  if (k === "1" || k === "2" || k === "3") setAngle(R.sel, { 1: 90, 2: 180, 3: 270 }[k]);
   else if (k === "z" || k === "Z") { e.preventDefault(); if (R.zoom) closeZoom(); else openZoom(R.sel); }
   else if (k === "Escape" && R.zoom) { e.preventDefault(); closeZoom(); }
   else if (k === "ArrowRight") { e.preventDefault(); select(R.sel + 1); }
   else if (k === "ArrowLeft") { e.preventDefault(); select(R.sel - 1); }
   else if (R.zoom) return;
-  else if (k === "ArrowDown") { e.preventDefault(); select(Math.min(R.items.length - 1, R.sel + cols)); }
-  else if (k === "ArrowUp") { e.preventDefault(); select(Math.max(0, R.sel - cols)); }
+  else if (k === "ArrowDown") { e.preventDefault(); select(R.sel + cols); }
+  else if (k === "ArrowUp") { e.preventDefault(); select(R.sel - cols); }
   else return;
-  if (!R.zoom) tile(R.sel)?.scrollIntoView({ block: "nearest" });
+  if (!R.zoom && R.items[R.sel]) tileOf(R.items[R.sel].id)?.scrollIntoView({ block: "nearest" });
+}
+
+function wireReview() {
+  const g = $("#review-grid");
+  g.addEventListener("click", (e) => {
+    const el = e.target.closest(".tile");
+    if (!el) return;
+    const i = indexOf(el.dataset.id);
+    const b = e.target.closest("[data-decide]");
+    if (b) { b.blur(); decide(i, b.dataset.decide === "1"); return; }
+    select(i);
+  });
+  g.addEventListener("dblclick", (e) => {
+    const el = e.target.closest(".tile");
+    if (el && !e.target.closest("button")) openZoom(indexOf(el.dataset.id));
+  });
+  g.addEventListener("mouseover", (e) => {
+    const el = e.target.closest(".tile");
+    if (el && !R.zoom) { const i = indexOf(el.dataset.id); if (i !== R.sel) select(i); }
+  });
+  new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting) && !R.zoom) loadMore(); },
+    { rootMargin: "1200px" }).observe($("#review-more"));
 }
 
 // --- apply ------------------------------------------------------------------
@@ -599,15 +689,17 @@ $("#jobstop").addEventListener("click", () => guarded(() => api("/api/job/stop",
 $("#stats-start").addEventListener("click", async () => { if (await guarded(() => api("/api/stats", {}))) pollJob(); });
 $("#scope-use").addEventListener("click", useScope);
 $("#scanform").addEventListener("submit", startScan);
-$("#review-filter").addEventListener("change", () => { R.page = 0; loadReview(); });
-$("#review-confirm").addEventListener("click", confirmPage);
+$("#review-filter").addEventListener("change", (e) => { e.target.blur(); loadReview(); });
+$("#review-undo").addEventListener("click", (e) => { e.currentTarget.blur(); undo(); });
+wireReview();
 $("#review-size").addEventListener("change", (e) => { setSize(e.target.value); e.target.blur(); });
 $("#zoom-close").addEventListener("click", closeZoom);
 // blur after a click, so a later Enter/Space goes to the key handler and doesn't also
 // re-press the focused button
 const zoomClick = (el, fn) => el.addEventListener("click", (e) => { e.currentTarget.blur(); fn(); });
-zoomClick($("#zoom-accept"), () => decideAndNext(true));
-zoomClick($("#zoom-reject"), () => decideAndNext(false));
+zoomClick($("#zoom-accept"), () => decide(R.sel, true));
+zoomClick($("#zoom-reject"), () => decide(R.sel, false));
+zoomClick($("#zoom-undo"), undo);
 $$(".zoom-angles button").forEach((b) => zoomClick(b, () => setAngle(R.sel, +b.dataset.angle)));
 $("#zoom").addEventListener("click", (e) => {
   if (e.target === e.currentTarget || e.target.classList.contains("zoom-pair")) closeZoom();

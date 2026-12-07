@@ -203,21 +203,33 @@ def _confidence_sql() -> str:
     return "MAX(COALESCE(p90,0), COALESCE(p180,0), COALESCE(p270,0))"
 
 
-def review_page(
-    conn: sqlite3.Connection, page: int, size: int, flt: str
+def review_batch(
+    conn: sqlite3.Connection, flt: str, limit: int, after: str | None = None
 ) -> tuple[list[dict[str, Any]], int]:
+    """Candidates, most confident first, and how many there are in total.
+
+    Pages with a cursor (the id of the last asset the caller already has), not an
+    offset: decisions are saved one at a time and take photos out of the list while the
+    caller scrolls, which would make an offset skip photos. The cursor row keeps its
+    scores whatever its status is now, so it stays a valid position.
+    """
+    conf = _confidence_sql()
     where = ["status = 'candidate'"]
     args: list[Any] = []
     if flt in ("90", "180", "270"):
         where.append("pred_angle = ?")
         args.append(int(flt))
-    w = " AND ".join(where)
-    total = conn.execute(f"SELECT COUNT(*) FROM asset WHERE {w}", args).fetchone()[0]
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM asset WHERE {' AND '.join(where)}", args
+    ).fetchone()[0]
+    if after:
+        cur = f"(SELECT {conf} FROM asset WHERE id = ?)"
+        where.append(f"({conf} < {cur} OR ({conf} = {cur} AND id > ?))")
+        args += [after, after, after]
     rows = conn.execute(
-        f"SELECT *, {_confidence_sql()} AS confidence FROM asset WHERE {w}"
-        " ORDER BY confidence DESC, id"
-        " LIMIT ? OFFSET ?",
-        (*args, size, page * size),
+        f"SELECT *, {conf} AS confidence FROM asset WHERE {' AND '.join(where)}"
+        " ORDER BY confidence DESC, id LIMIT ?",
+        (*args, limit),
     ).fetchall()
     return [dict(r) for r in rows], total
 
@@ -247,6 +259,18 @@ def save_decisions(
             changed += len(rows)
             cant_fix += sum(1 for r in rows if r[0] == "cant_fix")
     return changed, cant_fix
+
+
+def undecide(conn: sqlite3.Connection, asset_id: str) -> bool:
+    """Take back a review decision: the photo becomes a candidate again. Refused once
+    the rotation is in Immich (that is Undo on the Applied tab)."""
+    with conn:
+        cur = conn.execute(
+            "UPDATE asset SET status = 'candidate', final_angle = NULL, decided_at = NULL,"
+            " error = NULL WHERE id = ? AND status IN ('accepted', 'rejected', 'cant_fix')",
+            (asset_id,),
+        )
+    return cur.rowcount == 1
 
 
 def set_blockers(conn: sqlite3.Connection, blockers: dict[str, str | None]) -> None:

@@ -190,3 +190,40 @@ def test_cant_fix_tab(client, fake):
     client.post("/api/apply", json={"limit": 20, "album": False}, headers=H)
     assert wait_idle(client)["result"]["applied"] == [other]
     assert fake.assets[live]["_edits"] == []
+
+
+def test_review_streams_and_undoes(client, fake):
+    login(client)
+    ids = [fake.add(90) for _ in range(7)]
+    client.post("/api/scan", json={"threshold": 0.6}, headers=H)
+    wait_idle(client)
+
+    first = client.get("/api/review?limit=3", headers=H).json()
+    assert first["total"] == 7 and len(first["items"]) == 3
+    got = [i["id"] for i in first["items"]]
+    # decide the first two while "scrolling": the next batch must not skip or repeat
+    for d in got[:2]:
+        r = client.post(
+            "/api/review",
+            headers=H,
+            json={"decisions": [{"id": d, "accept": d == got[0], "angle": 90}]},
+        )
+        assert r.json()["saved"] == 1
+    nxt = client.get(f"/api/review?limit=10&after={got[-1]}", headers=H).json()
+    assert nxt["total"] == 5
+    got += [i["id"] for i in nxt["items"]]
+    assert sorted(got) == sorted(ids) and len(set(got)) == 7
+
+    assert client.get("/api/review?after=nope", headers=H).status_code == 422
+
+    # undo puts it back as a candidate, with its card
+    u = client.post("/api/review/undo", json={"id": got[1]}, headers=H)
+    assert u.status_code == 200 and u.json()["item"]["status"] == "candidate"
+    assert client.get("/api/review", headers=H).json()["total"] == 6
+    assert client.post("/api/review/undo", json={"id": got[1]}, headers=H).status_code == 409
+
+    # once applied, review undo refuses and points at the Applied tab
+    client.post("/api/apply", json={"limit": 20, "album": False}, headers=H)
+    assert wait_idle(client)["result"]["applied"] == [got[0]]
+    r = client.post("/api/review/undo", json={"id": got[0]}, headers=H)
+    assert r.status_code == 409 and "Applied" in r.json()["detail"]

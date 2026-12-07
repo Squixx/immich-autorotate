@@ -45,12 +45,12 @@ Everything happens in the browser. The CLI is a thin fallback over the same jobs
 
 1. **Scope**: *Count* counts photos per year and per camera. Tick years and one camera, then *Use selection for scan*.
 2. **Scan**: classifies the previews and writes only to `data/state.db`. You can stop it and start again; it resumes where it was.
-3. **Review**: each tile shows the original on the left and the photo after the proposed rotation on the right. *Size* switches between small, medium and large tiles. Z or a double-click opens the selected photo full-screen, original and result side by side at preview resolution. There, Enter (or *✓ Accept*) accepts and X (or *✗ Reject*) rejects, and both move on to the next photo; 1/2/3 or the angle buttons change the rotation without moving on. ←/→ browse without deciding, and Esc closes the view. After the last photo it returns to the grid, where Enter confirms the page. Click or Space rejects. 1/2/3 sets 90/180/270 clockwise. Arrow keys move the selection, Enter confirms the page.
+3. **Review**: one long list, most confident first, that loads more as you scroll. Each tile shows the original on the left and the photo after the proposed rotation on the right; *Size* switches between small, medium and large tiles. Enter (or *✓ Accept*) accepts the selected photo and X, Space (or *✗ Reject*) rejects it. Either one is saved straight away and the photo leaves the list. 1/2/3 set 90/180/270 clockwise before you accept. Backspace, Ctrl/⌘-Z or *↶ Undo* takes back the last choice and puts the photo back where it was. Z or a double-click opens the selected photo full-screen, original and result side by side at preview resolution; the same keys work there and move on to the next photo, ←/→ browse without deciding, and Esc closes the view.
 4. **Apply**: rotates accepted photos with `PUT /assets/{id}/edits`, 20 at a time by default. Check them in Immich and in the phone app before doing the rest.
 5. **Applied**: undo per photo or all at once. Also lists photos that were skipped because they already had edits, with links to fix them by hand.
 6. **Can't fix**: crooked photos that Immich refuses to edit. See below.
 
-Reviewing a page and writing to Immich are separate steps. *Confirm page* (Enter) only stores the decisions for that page locally; nothing reaches Immich until you press the button on the Apply tab and confirm.
+Reviewing and writing to Immich are separate steps. A decision in Review is only stored in `data/state.db`; nothing reaches Immich until you press the button on the Apply tab and confirm. Undo in Review works until the photo is applied; after that, use Undo on the Applied tab.
 
 The UI is in English, or in Dutch when the browser prefers Dutch. The menu at the top right switches language and the browser remembers the choice. Translations live in `autorotate/web/static/i18n.js`; a missing key falls back to English.
 
@@ -71,7 +71,7 @@ Only one job runs at a time (`data/run.lock`, shared between web and CLI). Ctrl-
 Everything lives in `data/`, so stopping the server, closing the laptop or rebooting loses nothing that was finished:
 
 - **Scan results**: every photo's outcome (upright, candidate, skipped, error) goes to `data/state.db` after each batch of 64. A scan that dies mid-batch loses at most that batch. Start the scan again and it skips every photo already in the database, except ones that errored.
-- **Review decisions**: accepted and rejected photos are written when you press *Confirm page*. Rejected ones never come back, not even with *rescan*. Choices on a page you haven't confirmed yet are kept in the browser (localStorage) and restored when the page reloads.
+- **Review decisions**: each accept or reject is written the moment you make it. Rejected ones never come back, not even with *rescan*. The undo stack (the last 300 choices) is kept in the browser (localStorage), so a reload can still take one back.
 - **Applied rotations** are recorded per photo right after Immich accepts them.
 - **Model and previews**: the model and the cached candidate previews stay in `data/`, so a restart doesn't download them again.
 

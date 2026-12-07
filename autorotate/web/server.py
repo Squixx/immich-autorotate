@@ -90,6 +90,10 @@ class ReviewIn(BaseModel):
     decisions: list[Decision]
 
 
+class UndecideIn(BaseModel):
+    id: str
+
+
 class CantFixIn(BaseModel):
     id: str
     action: str = Field(pattern="^(retry|reject)$")
@@ -237,18 +241,17 @@ def create_app(state: State) -> FastAPI:
     # --- review -------------------------------------------------------------
 
     @app.get("/api/review")
-    async def review(page: int = 0, filter: str = "all") -> dict[str, Any]:
+    async def review(
+        filter: str = "all", after: str | None = None, limit: int = config.REVIEW_BATCH
+    ) -> dict[str, Any]:
+        if after is not None and not UUID.match(after):
+            raise HTTPException(422, "Not a valid asset id")
         conn = db.connect()
         try:
-            items, total = db.review_page(conn, max(page, 0), config.REVIEW_PAGE_SIZE, filter)
+            items, total = db.review_batch(conn, filter, max(1, min(limit, 200)), after)
         finally:
             conn.close()
-        return {
-            "items": [_card(state, r) for r in items],
-            "total": total,
-            "page": page,
-            "page_size": config.REVIEW_PAGE_SIZE,
-        }
+        return {"items": [_card(state, r) for r in items], "total": total}
 
     @app.post("/api/review")
     async def review_save(body: ReviewIn) -> dict[str, Any]:
@@ -263,6 +266,26 @@ def create_app(state: State) -> FastAPI:
         finally:
             conn.close()
         return {"saved": n, "cant_fix": cant_fix}
+
+    @app.post("/api/review/undo")
+    async def review_undo(body: UndecideIn) -> dict[str, Any]:
+        if not UUID.match(body.id):
+            raise HTTPException(422, "Not a valid asset id")
+        conn = db.connect()
+        try:
+            ok = db.undecide(conn, body.id)
+            row = db.get_asset(conn, body.id)
+        finally:
+            conn.close()
+        if not ok:
+            status = row["status"] if row else "unknown"
+            msg = (
+                "Already rotated in Immich; undo it on the Applied tab."
+                if status == "applied"
+                else f"Can't take this back (status: {status})."
+            )
+            raise HTTPException(409, msg)
+        return {"item": _card(state, row)}
 
     # --- apply / undo -------------------------------------------------------
 

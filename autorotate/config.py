@@ -22,7 +22,7 @@ REQUIRED_MAJOR = 3
 ALBUM_NAME = os.environ.get("AUTOROTATE_ALBUM", "").strip() or "Auto-rotated"
 DEFAULT_THRESHOLD = 0.6
 DEFAULT_APPLY_LIMIT = 20
-REVIEW_PAGE_SIZE = 24
+REVIEW_BATCH = 48  # candidates per fetch; the page loads more as you scroll
 
 
 @dataclass(frozen=True)
