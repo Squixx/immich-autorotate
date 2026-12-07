@@ -90,6 +90,11 @@ class ReviewIn(BaseModel):
     decisions: list[Decision]
 
 
+class CantFixIn(BaseModel):
+    id: str
+    action: str = Field(pattern="^(retry|reject)$")
+
+
 class ApplyIn(BaseModel):
     limit: int = Field(config.DEFAULT_APPLY_LIMIT, ge=1, le=100_000)
     album: bool = True
@@ -254,10 +259,10 @@ def create_app(state: State) -> FastAPI:
                 raise HTTPException(422, f"Angle {d.angle} for {d.id}: must be 90, 180 or 270")
         conn = db.connect()
         try:
-            n = db.save_decisions(conn, [d.model_dump() for d in body.decisions])
+            n, cant_fix = db.save_decisions(conn, [d.model_dump() for d in body.decisions])
         finally:
             conn.close()
-        return {"saved": n}
+        return {"saved": n, "cant_fix": cant_fix}
 
     # --- apply / undo -------------------------------------------------------
 
@@ -283,6 +288,29 @@ def create_app(state: State) -> FastAPI:
         finally:
             conn.close()
         return {"applied": [_card(state, r) for r in a], "skipped": [_card(state, r) for r in s]}
+
+    @app.get("/api/cantfix")
+    async def cant_fix() -> dict[str, Any]:
+        conn = db.connect()
+        try:
+            rows = db.assets_with_status(conn, "cant_fix")
+        finally:
+            conn.close()
+        return {"items": [_card(state, r) for r in rows]}
+
+    @app.post("/api/cantfix")
+    async def cant_fix_resolve(body: CantFixIn) -> dict[str, Any]:
+        if not UUID.match(body.id):
+            raise HTTPException(422, "Not a valid asset id")
+        conn = db.connect()
+        try:
+            ok = db.resolve_cant_fix(conn, body.id, body.action)
+        finally:
+            conn.close()
+        if not ok:
+            raise HTTPException(409, "That photo is no longer in Can't fix.")
+        state._status_cache = None
+        return {"ok": True}
 
     @app.post("/api/undo")
     async def undo_start(body: UndoIn) -> dict[str, Any]:
@@ -370,6 +398,7 @@ def _card(state: State, r: dict[str, Any]) -> dict[str, Any]:
         "confidence": round(conf, 3),
         "status": r.get("status"),
         "error": r.get("error"),
+        "blocker": r.get("blocker"),
         "applied_at": r.get("applied_at"),
         "url": state.settings.photo_url(r["id"]),
     }

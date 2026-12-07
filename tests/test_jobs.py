@@ -220,3 +220,112 @@ async def test_search_follows_next_page(settings, fake):
         pages = [p async for p in imm.search(body)]
     assert [len(p) for p in pages] == [2, 2, 1]
     assert {a["id"] for p in pages for a in p} == ids
+
+
+def puts(fake, aid):
+    return [c for c in fake.calls if c == ("PUT", f"/assets/{aid}/edits")]
+
+
+async def test_uneditable_photos_go_to_cant_fix(settings, fake, stub_classifier):
+    live = fake.add(90, live=True)
+    pano = fake.add(180, panorama=True)
+    plain = fake.add(90)
+    await run("scan", {}, settings, fake, stub_classifier)
+    rows = statuses()
+    # still reviewed: the model's verdict is what makes them worth fixing by hand
+    assert rows[live]["status"] == rows[pano]["status"] == "candidate"
+    assert rows[live]["blocker"] == "live" and rows[pano]["blocker"] == "panorama"
+    assert rows[plain]["blocker"] is None
+
+    conn = db.connect()
+    saved = db.save_decisions(
+        conn,
+        [
+            {"id": live, "accept": True, "angle": 270},
+            {"id": pano, "accept": True, "angle": 180},
+            {"id": plain, "accept": True, "angle": 90},
+        ],
+    )
+    conn.close()
+    assert saved == (3, 2)
+    rows = statuses()
+    assert rows[live]["status"] == "cant_fix" and rows[live]["final_angle"] == 270
+    assert rows[pano]["status"] == "cant_fix"
+
+    job = await run("apply", {"limit": 1, "album": False}, settings, fake)
+    assert job.result["applied"] == [plain]
+    assert not puts(fake, live) and not puts(fake, pano)
+
+    # a rescan leaves them where they are
+    await run("scan", {"rescan": True}, settings, fake, stub_classifier)
+    assert statuses()[live]["status"] == "cant_fix"
+
+
+async def test_apply_moves_a_refused_photo_to_cant_fix(settings, fake, stub_classifier):
+    a = fake.add(90)
+    b = fake.add(90)
+    await run("scan", {}, settings, fake, stub_classifier)
+    conn = db.connect()
+    db.save_decisions(conn, [{"id": i, "accept": True, "angle": 90} for i in (a, b)])
+    conn.close()
+    # linked to a motion video after the scan
+    fake.assets[a]["livePhotoVideoId"] = "video"
+
+    job = await run("apply", {"limit": 20, "album": False}, settings, fake)
+    assert job.result["applied"] == [b]
+    assert job.result["cant_fix"] == [a]
+    assert job.result["errors"] == 0
+    row = statuses()[a]
+    assert row["status"] == "cant_fix" and row["blocker"] == "live"
+    assert "live photos" in row["error"]
+
+    await run("apply", {"limit": 20, "album": False}, settings, fake)
+    assert len(puts(fake, a)) == 1  # not retried
+
+
+async def test_apply_clears_old_live_photo_errors_first(settings, fake, stub_classifier):
+    """Rows from before blockers were recorded only have the 400 in `error`. They must
+    not take a slot of the limit."""
+    old = fake.add(90, live=True)
+    other = fake.add(90)
+    await run("scan", {}, settings, fake, stub_classifier)
+    conn = db.connect()
+    conn.execute(
+        "UPDATE asset SET status = 'accepted', final_angle = 90, blocker = NULL, error = ?"
+        " WHERE id = ?",
+        (f"Immich 400 on /assets/{old}/edits: Editing live photos is not supported", old),
+    )
+    conn.commit()
+    db.save_decisions(conn, [{"id": other, "accept": True, "angle": 90}])
+    conn.close()
+
+    job = await run("apply", {"limit": 1, "album": False}, settings, fake)
+    assert job.result["applied"] == [other]
+    assert job.result["cant_fix"] == [old]
+    assert not puts(fake, old)
+
+
+async def test_scan_refreshes_blockers_of_known_photos(settings, fake, stub_classifier):
+    a = fake.add(90)
+    await run("scan", {}, settings, fake, stub_classifier)
+    assert statuses()[a]["blocker"] is None
+    fake.assets[a]["livePhotoVideoId"] = "video"
+    await run("scan", {}, settings, fake, stub_classifier)
+    assert statuses()[a]["blocker"] == "live"
+    fake.assets[a]["livePhotoVideoId"] = None
+    await run("scan", {}, settings, fake, stub_classifier)
+    assert statuses()[a]["blocker"] is None
+
+
+def test_old_database_gets_the_blocker_column(data_dir):
+    import sqlite3
+
+    conn = sqlite3.connect(data_dir / "state.db")
+    conn.execute("CREATE TABLE asset (id TEXT PRIMARY KEY, status TEXT NOT NULL)")
+    conn.execute("INSERT INTO asset VALUES ('x', 'accepted')")
+    conn.commit()
+    conn.close()
+    conn = db.connect()
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(asset)")}
+    conn.close()
+    assert "blocker" in cols

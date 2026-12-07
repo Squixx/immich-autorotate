@@ -107,5 +107,7 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tile.rejected .orig img { opacity: 1; }
 .tile .actions { padding: 0 .45rem .45rem; display: flex; gap: .4rem; align-items: center; font-size: 12px; }
 .tile .err { padding: 0 .45rem .4rem; font-size: 11px; color: var(--danger); }
+.tile .warn { padding: 0 .45rem .4rem; font-size: 11px; color: var(--warn); }
+#zoom-blocker { color: var(--warn); }
 ul.links { padding-left: 1.2rem; }
 ul.errors { margin: .3rem 0 0; padding-left: 1.2rem; font-size: 12px; color: var(--danger); }

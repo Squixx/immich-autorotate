@@ -23,7 +23,7 @@ from typing import Any
 import httpx
 
 from . import config, db, model
-from .immich import Immich, ImmichError, asset_meta
+from .immich import Immich, ImmichError, asset_meta, blocker_from_error
 
 log = logging.getLogger("autorotate")
 
@@ -354,6 +354,8 @@ async def run_scan(
         return {"found": len(metas), "scanned": 0}
 
     known = db.known_ids(conn, [m["id"] for m in metas])
+    db.set_blockers(conn, {m["id"]: m["blocker"] for m in metas if m["id"] in known})
+    conn.commit()
     todo = [
         m
         for m in metas
@@ -419,6 +421,7 @@ def _row(m: dict[str, Any], **kw: Any) -> dict[str, Any]:
         "make": m["make"],
         "model": m["model"],
         "exif_orient": m["exif_orient"],
+        "blocker": m["blocker"],
         **kw,
     }
 
@@ -480,6 +483,8 @@ async def _add_to_album(imm: Immich, ids: list[str]) -> str:
 
 async def run_apply(job: Job, imm: Immich, conn: sqlite3.Connection) -> dict[str, Any]:
     limit = int(job.params.get("limit") or config.DEFAULT_APPLY_LIMIT)
+    # Photos Immich is known to refuse never take a slot of the limit.
+    cant_fix = db.unblock_accepted(conn)
     rows = db.assets_with_status(conn, "accepted", limit=limit)
     job.set_phase("applying", total=len(rows))
     applied: list[str] = []
@@ -498,7 +503,16 @@ async def run_apply(job: Job, imm: Immich, conn: sqlite3.Connection) -> dict[str
                 await imm.rotate(aid, angle)
                 db.set_status(conn, aid, "applied", applied_at=db.now(), error=None)
                 applied.append(aid)
-        except (ImmichError, httpx.HTTPError, ValueError, TypeError) as e:
+        except ImmichError as e:
+            blocker = blocker_from_error(e.message) if e.status == 400 else None
+            if blocker:
+                # Not an error worth retrying: Immich won't edit this one at all.
+                db.set_status(conn, aid, "cant_fix", blocker=blocker, error=e.message[:500])
+                cant_fix.append(aid)
+            else:
+                job.add_error(f"{aid}: {e}")
+                db.set_status(conn, aid, "accepted", error=str(e)[:500])
+        except (httpx.HTTPError, ValueError, TypeError) as e:
             job.add_error(f"{aid}: {e}")
             db.set_status(conn, aid, "accepted", error=str(e)[:500])
         job.processed += 1
@@ -516,6 +530,7 @@ async def run_apply(job: Job, imm: Immich, conn: sqlite3.Connection) -> dict[str
     return {
         "applied": applied,
         "skipped_edited": skipped,
+        "cant_fix": cant_fix,
         "errors": job.error_count,
         "album_id": album_id,
         "album_error": album_error,

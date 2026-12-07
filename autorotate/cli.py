@@ -170,7 +170,8 @@ def apply(
         typer.echo(settings.photo_url(aid))
     typer.echo(
         f"{len(r.get('applied', []))} rotated, "
-        f"{len(r.get('skipped_edited', []))} skipped, {r.get('errors', 0)} errors."
+        f"{len(r.get('skipped_edited', []))} skipped, "
+        f"{len(r.get('cant_fix', []))} can't be edited by Immich, {r.get('errors', 0)} errors."
     )
 
 

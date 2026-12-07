@@ -117,7 +117,7 @@ def test_full_flow(client, fake):
     ok = client.post(
         "/api/review", headers=H, json={"decisions": [{"id": side, "accept": True, "angle": 90}]}
     )
-    assert ok.json() == {"saved": 1}
+    assert ok.json() == {"saved": 1, "cant_fix": 0}
 
     assert client.get("/api/apply/preview", headers=H).json()["count"] == 1
     assert (
@@ -156,3 +156,37 @@ def test_second_job_gets_409(client, fake):
 def test_cookie_value_is_token(client):
     login(client)
     assert client.cookies.get(COOKIE) == TOKEN
+
+
+def test_cant_fix_tab(client, fake):
+    login(client)
+    live = fake.add(90, live=True)
+    other = fake.add(180, live=True)
+    client.post("/api/scan", json={"threshold": 0.6}, headers=H)
+    wait_idle(client)
+    items = client.get("/api/review", headers=H).json()["items"]
+    assert {i["blocker"] for i in items} == {"live"}
+    r = client.post(
+        "/api/review",
+        headers=H,
+        json={"decisions": [{"id": i, "accept": True, "angle": 90} for i in (live, other)]},
+    )
+    assert r.json() == {"saved": 2, "cant_fix": 2}
+
+    cf = client.get("/api/cantfix", headers=H).json()["items"]
+    assert sorted(i["id"] for i in cf) == sorted([live, other])
+    assert client.get("/api/status", headers=H).json()["counts"]["cant_fix"] == 2
+
+    bad = client.post("/api/cantfix", json={"id": live, "action": "delete"}, headers=H)
+    assert bad.status_code == 422
+    assert client.post("/api/cantfix", json={"id": live, "action": "reject"}, headers=H).json()
+    # unlinked in Immich, then sent back to the Apply queue
+    fake.assets[other]["livePhotoVideoId"] = None
+    assert client.post("/api/cantfix", json={"id": other, "action": "retry"}, headers=H).json()
+    again = client.post("/api/cantfix", json={"id": other, "action": "retry"}, headers=H)
+    assert again.status_code == 409
+    assert client.get("/api/cantfix", headers=H).json()["items"] == []
+
+    client.post("/api/apply", json={"limit": 20, "album": False}, headers=H)
+    assert wait_idle(client)["result"]["applied"] == [other]
+    assert fake.assets[live]["_edits"] == []

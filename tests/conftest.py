@@ -60,15 +60,29 @@ class FakeImmich:
         self.api_key = "test-key"
 
     def add(
-        self, needs: int, *, edited: bool = False, make: str = "samsung", year: int = 2014
+        self,
+        needs: int,
+        *,
+        edited: bool = False,
+        make: str = "samsung",
+        year: int = 2014,
+        live: bool = False,
+        panorama: bool = False,
     ) -> str:
         aid = str(uuid.uuid4())
         self.assets[aid] = {
             "id": aid,
             "type": "IMAGE",
+            "originalFileName": "PXL_20240601.jpg",
             "fileCreatedAt": f"{year}-06-01T12:00:00.000Z",
             "isEdited": edited,
-            "exifInfo": {"make": make, "model": "GT-I9300", "orientation": "1"},
+            "livePhotoVideoId": str(uuid.uuid4()) if live else None,
+            "exifInfo": {
+                "make": make,
+                "model": "GT-I9300",
+                "orientation": "1",
+                "projectionType": "EQUIRECTANGULAR" if panorama else None,
+            },
             "_edits": [{"id": str(uuid.uuid4()), "action": "crop", "parameters": {}}]
             if edited
             else [],
@@ -127,6 +141,13 @@ class FakeImmich:
             if request.method == "GET":
                 return httpx.Response(200, json={"assetId": aid, "edits": a["_edits"]})
             if request.method == "PUT":
+                # Same refusals as AssetService.editAsset in Immich v3.4.2
+                if a.get("livePhotoVideoId"):
+                    msg = "Editing live photos is not supported"
+                    return httpx.Response(400, json={"message": msg})
+                if a["exifInfo"].get("projectionType") == "EQUIRECTANGULAR":
+                    msg = "Editing panorama images is not supported"
+                    return httpx.Response(400, json={"message": msg})
                 edits = json.loads(request.content)["edits"]
                 a["_edits"] = [{"id": str(uuid.uuid4()), **e} for e in edits]
                 a["isEdited"] = True

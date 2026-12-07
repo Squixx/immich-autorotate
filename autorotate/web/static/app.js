@@ -13,6 +13,7 @@ const statusName = (s) => tv("status", s);
 const kindName = (k) => tv("kind", k);
 const runStatus = (s) => tv("run", s);
 const phaseName = (p) => tv("phase", p);
+const blockerName = (b) => tv("blocker", b);
 // stats results from before the English rename say "onbekend"
 const isUnknownYear = (y) => !/^\d{4}$/.test(String(y));
 
@@ -124,6 +125,7 @@ const loaders = {
   review: () => loadReview(),
   apply: loadApply,
   applied: loadApplied,
+  cantfix: loadCantFix,
 };
 
 function showTab() {
@@ -337,6 +339,7 @@ async function loadReview() {
       <div class="meta"><span class="ang"></span>
         <span>${Math.round(it.confidence * 100)}%</span></div>
       <div class="meta muted"><span>${esc(it.make || "")} ${esc(it.model || "")}</span><span>${esc((it.taken_at || "").slice(0, 10))}</span></div>
+      ${it.blocker ? `<div class="warn">${esc(t("review.blocked", { reason: blockerName(it.blocker) }))}</div>` : ""}
     </div>`).join("");
   $$(".tile", g).forEach((el) => {
     const i = +el.dataset.i;
@@ -412,6 +415,7 @@ function paintZoom() {
   if (it.make || it.model) bits.push(`${it.make || ""} ${it.model || ""}`.trim());
   if (it.taken_at) bits.push(it.taken_at.slice(0, 10));
   $("#zoom-info").textContent = bits.join(" · ");
+  $("#zoom-blocker").textContent = it.blocker ? t("review.blocked", { reason: blockerName(it.blocker) }) : "";
   // warm the browser cache for the next photo
   const nx = R.items[R.sel + 1];
   if (nx) for (const a of [0, R.decisions.get(nx.id).angle]) new Image().src = imgUrl(nx.id, a, 1440);
@@ -438,7 +442,8 @@ async function confirmPage() {
   if (!r) return;
   clearDraft(decisions.map((d) => d.id));
   const acc = decisions.filter((d) => d.accept).length;
-  flash(t("review.saved", { acc, rej: decisions.length - acc }));
+  flash(t("review.saved", { acc, rej: decisions.length - acc }) +
+    (r.cant_fix ? t("review.savedCantFix", { n: r.cant_fix }) : ""));
   R.page = 0; // decided items leave the candidate list, so the next batch is page 0
   await loadReview();
   refreshStatus();
@@ -511,6 +516,7 @@ function renderApplyResult(last) {
   if (last.status === "failed") { box.innerHTML = `<span class="bad">${esc(t("apply.failed", { err: r.error }))}</span>`; return; }
   const base = S.status?.immich_url || "";
   box.innerHTML = `${t("apply.resultHtml", { applied: r.applied?.length ?? 0, skipped: r.skipped_edited?.length ?? 0, errors: r.errors ?? 0 })}
+    ${r.cant_fix?.length ? `<p>${t("apply.cantFixHtml", { n: r.cant_fix.length })}</p>` : ""}
     ${r.album_error ? `<div class="bad">Album: ${esc(r.album_error)}</div>` : ""}
     <p class="muted small">${esc(t("apply.check"))}</p>
     <ul class="links">${(r.applied || []).map((id) => `<li><a href="${esc(base)}/photos/${esc(id)}" target="_blank" rel="noopener">${esc(id)}</a></li>`).join("")}</ul>
@@ -540,6 +546,35 @@ async function loadApplied() {
     <span class="muted small">${esc(it.make || "")} ${esc(it.model || "")} ${esc((it.taken_at || "").slice(0, 10))}</span></li>`).join("")
     || `<li class="muted">${esc(t("none"))}</li>`;
   updateGates();
+}
+
+// --- can't fix --------------------------------------------------------------
+
+async function loadCantFix() {
+  const r = await guarded(() => api("/api/cantfix"));
+  if (!r) return;
+  $("#cantfix-intro").innerHTML = t("cantfix.introHtml", { n: r.items.length });
+  const cap = { orig: esc(t("original")), fixed: esc(t("rotated")) };
+  $("#cantfix-grid").innerHTML = r.items.map((it) => `
+    <div class="tile" style="cursor:default">
+      <a class="pair" href="${esc(it.url)}" target="_blank" rel="noopener">
+        <figure class="imgbox orig"><img loading="lazy" alt="" src="/img/${it.id}?angle=0"><figcaption>${cap.orig}</figcaption></figure>
+        <figure class="imgbox fixed"><img loading="lazy" alt="" src="/img/${it.id}?angle=${it.angle}"><figcaption>${cap.fixed}</figcaption></figure>
+      </a>
+      <div class="meta"><span>${esc(blockerName(it.blocker))} · ${esc(angleName(it.angle))}</span>
+        <span class="muted">${esc((it.taken_at || "").slice(0, 10))}</span></div>
+      <div class="meta muted"><span>${esc(it.make || "")} ${esc(it.model || "")}</span></div>
+      <div class="actions"><a href="${esc(it.url)}" target="_blank" rel="noopener">Immich</a><span class="spacer"></span>
+        <button class="small secondary" data-cf="reject" data-id="${esc(it.id)}">${esc(t("cantfix.reject"))}</button>
+        <button class="small" data-cf="retry" data-id="${esc(it.id)}" title="${esc(t("cantfix.retryTitle"))}">${esc(t("cantfix.retry"))}</button></div>
+    </div>`).join("") || `<p class="muted">${esc(t("cantfix.none"))}</p>`;
+  $$("[data-cf]").forEach((b) => b.addEventListener("click", async () => {
+    const action = b.dataset.cf;
+    if (!(await guarded(() => api("/api/cantfix", { id: b.dataset.id, action })))) return;
+    flash(t(action === "retry" ? "cantfix.retried" : "cantfix.rejected"));
+    loadCantFix();
+    refreshStatus(true);
+  }));
 }
 
 async function undoAll() {

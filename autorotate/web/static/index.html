@@ -25,6 +25,7 @@
   <a href="#review" data-i18n="tab.review">Review</a>
   <a href="#apply" data-i18n="tab.apply">Apply</a>
   <a href="#applied" data-i18n="tab.applied">Applied</a>
+  <a href="#cantfix" data-i18n="tab.cantfix">Can't fix</a>
 </nav>
 
 <main>
@@ -92,6 +93,7 @@
   <div id="zoom" class="zoom" hidden>
     <div class="zoom-bar">
       <span id="zoom-info"></span>
+      <span id="zoom-blocker"></span>
       <span class="spacer"></span>
       <span class="muted small" data-i18n="zoom.hint"></span>
       <button id="zoom-close" type="button" class="secondary" data-i18n="zoom.close">Close</button>
@@ -142,6 +144,15 @@
     <h2 data-i18n="applied.skippedTitle"></h2>
     <p class="muted small" data-i18n="applied.skippedHint"></p>
     <ul id="skipped" class="links"></ul>
+  </section>
+
+  <section id="tab-cantfix" class="tab">
+    <div class="card">
+      <p id="cantfix-intro"></p>
+      <p class="muted small" data-i18n="cantfix.hint.live"></p>
+      <p class="muted small" data-i18n="cantfix.hint.other"></p>
+    </div>
+    <div id="cantfix-grid" class="grid"></div>
   </section>
 </main>
 <script src="/static/i18n.js"></script>

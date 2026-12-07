@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from . import config
+from .immich import blocker_from_error
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS asset (
@@ -30,7 +31,8 @@ CREATE TABLE IF NOT EXISTS asset (
   scanned_at    TEXT,
   decided_at    TEXT,
   applied_at    TEXT,
-  error         TEXT
+  error         TEXT,
+  blocker       TEXT
 );
 CREATE INDEX IF NOT EXISTS asset_status ON asset(status);
 
@@ -50,11 +52,13 @@ STATUSES = (
     "applied",
     "undone",
     "skipped_edited",
+    "cant_fix",
     "error",
 )
 
 # A rescan never touches these: they carry a decision or a change in Immich.
-DECIDED = ("accepted", "rejected", "applied", "undone")
+# cant_fix is an accepted photo that Immich refuses to edit (see `blocker`).
+DECIDED = ("accepted", "rejected", "applied", "undone", "cant_fix")
 
 
 def now() -> str:
@@ -68,6 +72,10 @@ def connect() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.executescript(SCHEMA)
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(asset)")}
+    if "blocker" not in cols:  # databases from before blockers were recorded
+        conn.execute("ALTER TABLE asset ADD COLUMN blocker TEXT")
+        conn.commit()
     return conn
 
 
@@ -150,9 +158,11 @@ def upsert_scanned(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]]) -> 
     conn.executemany(
         """
         INSERT INTO asset (id, taken_at, make, model, exif_orient, p0, p90, p180, p270,
-                           pred_angle, verified, status, final_angle, scanned_at, error)
+                           pred_angle, verified, status, final_angle, scanned_at, error,
+                           blocker)
         VALUES (:id, :taken_at, :make, :model, :exif_orient, :p0, :p90, :p180, :p270,
-                :pred_angle, :verified, :status, :final_angle, :scanned_at, :error)
+                :pred_angle, :verified, :status, :final_angle, :scanned_at, :error,
+                :blocker)
         ON CONFLICT(id) DO UPDATE SET
           taken_at = excluded.taken_at, make = excluded.make, model = excluded.model,
           exif_orient = excluded.exif_orient,
@@ -160,7 +170,7 @@ def upsert_scanned(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]]) -> 
           pred_angle = excluded.pred_angle, verified = excluded.verified,
           status = excluded.status, final_angle = excluded.final_angle,
           scanned_at = excluded.scanned_at, error = excluded.error,
-          decided_at = NULL, applied_at = NULL
+          blocker = excluded.blocker, decided_at = NULL, applied_at = NULL
         """,
         [
             {
@@ -173,6 +183,7 @@ def upsert_scanned(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]]) -> 
                 "final_angle": None,
                 "error": None,
                 "exif_orient": None,
+                "blocker": None,
                 "scanned_at": now(),
                 **r,
             }
@@ -211,21 +222,74 @@ def review_page(
     return [dict(r) for r in rows], total
 
 
-def save_decisions(conn: sqlite3.Connection, decisions: Sequence[dict[str, Any]]) -> int:
+def save_decisions(
+    conn: sqlite3.Connection, decisions: Sequence[dict[str, Any]]
+) -> tuple[int, int]:
     """One page of review decisions, all or nothing. Only touches rows that are still
-    candidates, so a stale page can't overwrite an apply that happened in between."""
+    candidates, so a stale page can't overwrite an apply that happened in between.
+
+    An accepted photo that Immich won't edit goes to cant_fix instead of accepted, with
+    the chosen angle kept. Returns (rows changed, of which cant_fix)."""
     ts = now()
-    changed = 0
+    changed = cant_fix = 0
     with conn:
         for d in decisions:
-            status = "accepted" if d["accept"] else "rejected"
+            if d["accept"]:
+                status = "CASE WHEN blocker IS NULL THEN 'accepted' ELSE 'cant_fix' END"
+            else:
+                status = "'rejected'"
             cur = conn.execute(
-                "UPDATE asset SET status = ?, final_angle = ?, decided_at = ?"
-                " WHERE id = ? AND status = 'candidate'",
-                (status, d["angle"] if d["accept"] else None, ts, d["id"]),
+                f"UPDATE asset SET status = {status}, final_angle = ?, decided_at = ?"
+                " WHERE id = ? AND status = 'candidate' RETURNING status",
+                (d["angle"] if d["accept"] else None, ts, d["id"]),
             )
-            changed += cur.rowcount
-    return changed
+            rows = cur.fetchall()
+            changed += len(rows)
+            cant_fix += sum(1 for r in rows if r[0] == "cant_fix")
+    return changed, cant_fix
+
+
+def set_blockers(conn: sqlite3.Connection, blockers: dict[str, str | None]) -> None:
+    """Refresh what a scan learned about assets it didn't re-classify. Immich state can
+    change: a motion video linked or unlinked since the last scan."""
+    conn.executemany(
+        "UPDATE asset SET blocker = ? WHERE id = ? AND blocker IS NOT ?",
+        [(b, i, b) for i, b in blockers.items()],
+    )
+
+
+def unblock_accepted(conn: sqlite3.Connection) -> list[str]:
+    """Move accepted photos that Immich won't edit to cant_fix, so apply doesn't spend
+    its limit on 400s. Also catches older rows that only have the 400 in `error`."""
+    moved: list[str] = []
+    rows = conn.execute(
+        "SELECT id, blocker, error FROM asset WHERE status = 'accepted'"
+        " AND (blocker IS NOT NULL OR error IS NOT NULL)"
+    ).fetchall()
+    with conn:
+        for r in rows:
+            b = r["blocker"] or blocker_from_error(r["error"])
+            if b:
+                conn.execute(
+                    "UPDATE asset SET status = 'cant_fix', blocker = ? WHERE id = ?", (b, r["id"])
+                )
+                moved.append(r["id"])
+    return moved
+
+
+def resolve_cant_fix(conn: sqlite3.Connection, asset_id: str, action: str) -> bool:
+    """retry: back to accepted, for after the blocker was dealt with in Immich (a live
+    photo unlinked); the next apply tries again and a new 400 lands it back here.
+    reject: the photo was fine after all."""
+    if action == "retry":
+        sql = "UPDATE asset SET status = 'accepted', blocker = NULL, error = NULL"
+    else:
+        sql = "UPDATE asset SET status = 'rejected', final_angle = NULL, error = NULL"
+    with conn:
+        cur = conn.execute(
+            f"{sql}, decided_at = ? WHERE id = ? AND status = 'cant_fix'", (now(), asset_id)
+        )
+    return cur.rowcount == 1
 
 
 def assets_with_status(
@@ -234,6 +298,7 @@ def assets_with_status(
     order = {
         "accepted": "decided_at, id",
         "applied": "applied_at DESC, id",
+        "cant_fix": "blocker, taken_at, id",
     }.get(status, "id")
     q = f"SELECT * FROM asset WHERE status = ? ORDER BY {order}"
     args: list[Any] = [status]

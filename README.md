@@ -48,6 +48,7 @@ Everything happens in the browser. The CLI is a thin fallback over the same jobs
 3. **Review**: each tile shows the original on the left and the photo after the proposed rotation on the right. *Size* switches between small, medium and large tiles. Z or a double-click opens the selected photo full-screen, original and result side by side at preview resolution. There, Enter (or *✓ Accept*) accepts and X (or *✗ Reject*) rejects, and both move on to the next photo; 1/2/3 or the angle buttons change the rotation without moving on. ←/→ browse without deciding, and Esc closes the view. After the last photo it returns to the grid, where Enter confirms the page. Click or Space rejects. 1/2/3 sets 90/180/270 clockwise. Arrow keys move the selection, Enter confirms the page.
 4. **Apply**: rotates accepted photos with `PUT /assets/{id}/edits`, 20 at a time by default. Check them in Immich and in the phone app before doing the rest.
 5. **Applied**: undo per photo or all at once. Also lists photos that were skipped because they already had edits, with links to fix them by hand.
+6. **Can't fix**: crooked photos that Immich refuses to edit. See below.
 
 Reviewing a page and writing to Immich are separate steps. *Confirm page* (Enter) only stores the decisions for that page locally; nothing reaches Immich until you press the button on the Apply tab and confirm.
 
@@ -76,11 +77,19 @@ Everything lives in `data/`, so stopping the server, closing the laptop or reboo
 
 What doesn't survive: the running job itself (it is marked *interrupted*; start it again), and the login token, which is new on every start. Use the URL `autorotate web` prints.
 
+### Photos Immich won't edit
+
+Immich v3.4.2 refuses edits on live photos (any photo with a linked motion video, which includes Pixel motion photos), panoramas, GIFs and SVGs (`AssetService.editAsset`). The Immich web editor goes through the same check, so there is no way around it from this side.
+
+The scan records which photos are affected, using fields that are already in the search results. They still go through Review, tagged, because whether the photo is crooked at all is still your call. Accepting one moves it to the *Can't fix* tab instead of the Apply queue, with the angle you chose. Apply also moves a photo there when Immich answers 400 with one of those reasons (a motion video linked after the scan, or a database from an older version of this tool), so these photos never use up the apply limit or get retried.
+
+For a live photo you can unlink the motion video in Immich: the photo becomes editable, and the clip turns into a separate video that is still sideways. Then press *Try again* on the tile and run Apply. *Not crooked* files it as rejected.
+
 ## Safety rules
 
 - Assets that already have edits in Immich are never touched (`skipped_edited`). Apply checks again right before the PUT, because a PUT replaces all edits.
 - Undo only deletes edits that are still exactly the single rotation this tool applied. If you added a crop afterwards, undo leaves it alone and says so.
-- A rescan skips photos that are accepted, rejected, applied or undone.
+- A rescan skips photos that are accepted, rejected, applied, undone or in *Can't fix*.
 - Every job checks the Immich version first and refuses anything other than major 3. The edit API is Beta and the search fields used here (`type`, `takenBefore`, `make`, `model`) are deprecated since v3.2.0. Before a v4 upgrade, port `Immich.search_body` to the `filter` object from `/api/spec`.
 
 The local page can change Immich, and any website you visit can send requests to 127.0.0.1. So the server binds to 127.0.0.1 only, rejects any `Host` other than `127.0.0.1:<port>` or `localhost:<port>`, needs the per-start token cookie (HttpOnly, SameSite=Strict), and requires an `X-Autorotate: 1` header on `/api/*` without serving CORS headers. A POST with a foreign `Origin` is rejected too. The API key never leaves the Python process.

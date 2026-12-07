@@ -147,6 +147,38 @@ class Immich:
         return resp.json()
 
 
+def edit_blocker(a: dict[str, Any]) -> str | None:
+    """Why Immich will refuse to edit this image, or None.
+
+    Mirrors the checks at the top of `AssetService.editAsset` in Immich v3.4.2: live
+    photos (a linked motion video, which every Pixel motion photo has), panoramas
+    (`isPanorama`: equirectangular projection or an .insp file), GIF and SVG.
+    """
+    if a.get("livePhotoVideoId"):
+        return "live"
+    name = (a.get("originalFileName") or "").lower()
+    exif = a.get("exifInfo") or {}
+    if exif.get("projectionType") == "EQUIRECTANGULAR" or name.endswith(".insp"):
+        return "panorama"
+    if name.endswith((".gif", ".svg")):
+        return "format"
+    return None
+
+
+def blocker_from_error(message: str | None) -> str | None:
+    """The same reasons, read back from the 400 that `PUT /assets/{id}/edits` returns.
+    Covers assets scanned before the tool recorded blockers, and Immich changing state
+    (a live photo linked after the scan)."""
+    m = (message or "").lower()
+    if "live photo" in m:
+        return "live"
+    if "panorama" in m:
+        return "panorama"
+    if "gif images" in m or "svg images" in m or "only images can be edited" in m:
+        return "format"
+    return None
+
+
 def asset_meta(a: dict[str, Any]) -> dict[str, Any]:
     exif = a.get("exifInfo") or {}
     orient = exif.get("orientation")
@@ -157,4 +189,5 @@ def asset_meta(a: dict[str, Any]) -> dict[str, Any]:
         "model": exif.get("model"),
         "exif_orient": None if orient is None else str(orient),
         "is_edited": bool(a.get("isEdited")),
+        "blocker": edit_blocker(a),
     }
