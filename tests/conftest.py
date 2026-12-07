@@ -92,14 +92,27 @@ class FakeImmich:
                 items = [a for a in items if a["fileCreatedAt"] < body["takenBefore"]]
             if body.get("takenAfter"):
                 items = [a for a in items if a["fileCreatedAt"] >= body["takenAfter"]]
-            start = int(body.get("cursor") or 0)
+            # Like Immich v3.4: the deprecated flat fields page with `page`/`nextPage`
+            # and can't be combined with `cursor`, which only the `filter` shape uses.
+            if "cursor" in body:
+                return httpx.Response(400, json={"message": "cursor needs the filter shape"})
             size = body.get("size", 250)
+            pg = int(body.get("page") or 1)
+            start = (pg - 1) * size
             page = items[start : start + size]
-            nxt = str(start + size) if start + size < len(items) else None
+            nxt = str(pg + 1) if start + size < len(items) else None
             pub = [{k: v for k, v in a.items() if not k.startswith("_")} for a in page]
             return httpx.Response(
                 200,
-                json={"assets": {"items": pub, "nextCursor": nxt, "count": len(pub)}, "albums": {}},
+                json={
+                    "assets": {
+                        "items": pub,
+                        "nextPage": nxt,
+                        "nextCursor": None,
+                        "count": len(pub),
+                    },
+                    "albums": {},
+                },
             )
         m = re.fullmatch(r"/assets/([^/]+)/(thumbnail|edits)", path)
         if m:

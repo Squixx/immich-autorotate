@@ -86,7 +86,13 @@ class Immich:
         return body
 
     async def search(self, body: dict[str, Any]) -> AsyncIterator[list[dict[str, Any]]]:
-        """Yield pages of assets, following nextCursor."""
+        """Yield pages of assets until Immich says there are no more.
+
+        The flat search fields used here page with `page` / `nextPage` (Immich v3.4
+        `searchMetadata`). Only the newer `filter` shape returns `nextCursor`, and the
+        server rejects `cursor` combined with flat fields, so follow whichever the
+        response carries.
+        """
         body = dict(body)
         while True:
             data = (await self._req("POST", "/search/metadata", json=body)).json()
@@ -94,10 +100,14 @@ class Immich:
             items = assets.get("items") or []
             if items:
                 yield items
-            cursor = assets.get("nextCursor")
-            if not cursor or not items:
+            if not items:
                 return
-            body["cursor"] = cursor
+            if assets.get("nextCursor"):
+                body["cursor"] = assets["nextCursor"]
+            elif assets.get("nextPage"):
+                body["page"] = int(assets["nextPage"])
+            else:
+                return
 
     async def check_key(self) -> None:
         await self._req("POST", "/search/metadata", json={"type": "IMAGE", "size": 1})

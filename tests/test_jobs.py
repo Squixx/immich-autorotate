@@ -210,3 +210,14 @@ async def test_stats(settings, fake, stub_classifier):
     assert years == {"2013": (1, 1), "2014": (2, 0)}
     cams = {(c["make"]): c["count"] for c in job.result["cameras"]}
     assert cams == {"samsung": 2, "HTC": 1}
+
+
+async def test_search_follows_next_page(settings, fake):
+    from autorotate.immich import Immich
+
+    ids = {fake.add(0) for _ in range(5)}
+    async with Immich(settings, transport=fake.transport) as imm:
+        body = {**Immich.search_body(), "size": 2}
+        pages = [p async for p in imm.search(body)]
+    assert [len(p) for p in pages] == [2, 2, 1]
+    assert {a["id"] for p in pages for a in p} == ids
