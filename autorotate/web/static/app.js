@@ -394,6 +394,7 @@ function paintZoom() {
   set($("#zoom-fixed"), imgUrl(it.id, d.angle, 1440));
   $("#zoom").classList.toggle("rejected", !d.accept);
   $("#zoom-fixed-cap").textContent = d.accept ? `gedraaid: ${angleName[d.angle]}` : "afgewezen";
+  $$(".zoom-angles button").forEach((b) => b.classList.toggle("current", +b.dataset.angle === d.angle));
   const bits = [`${R.sel + 1} / ${R.items.length}`, `${Math.round(it.confidence * 100)}%`];
   if (it.verified) bits.push("verified");
   if (it.make || it.model) bits.push(`${it.make || ""} ${it.model || ""}`.trim());
@@ -402,6 +403,19 @@ function paintZoom() {
   // warm the browser cache for the next photo
   const nx = R.items[R.sel + 1];
   if (nx) for (const a of [0, R.decisions.get(nx.id).angle]) new Image().src = imgUrl(nx.id, a, 1440);
+}
+
+// Decide the photo in the big view and move on. After the last one, go back to the
+// grid so the whole page can be checked once more before confirming it.
+function decideAndNext(accept) {
+  const d = R.decisions.get(R.items[R.sel].id);
+  if (d.accept !== accept) toggle(R.sel);
+  if (R.sel < R.items.length - 1) {
+    select(R.sel + 1);
+    return;
+  }
+  closeZoom();
+  flash("Laatste foto van deze pagina. Enter = pagina bevestigen.");
 }
 
 async function confirmPage() {
@@ -423,6 +437,8 @@ function reviewKeys(e) {
   if (S.tab !== "review" || e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey) return;
   const cols = Math.max(1, Math.round($("#review-grid").clientWidth / (tile(0)?.offsetWidth || 200)));
   const k = e.key;
+  if (R.zoom && (k === "Enter" || k === "a")) { e.preventDefault(); decideAndNext(true); return; }
+  if (R.zoom && (k === "x" || k === "Backspace")) { e.preventDefault(); decideAndNext(false); return; }
   if (k === "Enter") { e.preventDefault(); confirmPage(); }
   else if (k === "1" || k === "2" || k === "3") setAngle(R.sel, { 1: 90, 2: 180, 3: 270 }[k]);
   else if (k === " " || k === "x") { e.preventDefault(); toggle(R.sel); }
@@ -534,6 +550,12 @@ $("#review-filter").addEventListener("change", () => { R.page = 0; loadReview();
 $("#review-confirm").addEventListener("click", confirmPage);
 $("#review-size").addEventListener("change", (e) => { setSize(e.target.value); e.target.blur(); });
 $("#zoom-close").addEventListener("click", closeZoom);
+// blur after a click, so a later Enter/Space goes to the key handler and doesn't also
+// re-press the focused button
+const zoomClick = (el, fn) => el.addEventListener("click", (e) => { e.currentTarget.blur(); fn(); });
+zoomClick($("#zoom-accept"), () => decideAndNext(true));
+zoomClick($("#zoom-reject"), () => decideAndNext(false));
+$$(".zoom-angles button").forEach((b) => zoomClick(b, () => setAngle(R.sel, +b.dataset.angle)));
 $("#zoom").addEventListener("click", (e) => {
   if (e.target === e.currentTarget || e.target.classList.contains("zoom-pair")) closeZoom();
 });

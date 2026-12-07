@@ -87,6 +87,13 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .zoom-pair figure { position: relative; margin: 0; min-height: 0; display: flex; align-items: center; justify-content: center; border: 3px solid transparent; border-radius: 6px; }
 .zoom-pair img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 .zoom-pair figcaption { position: absolute; top: .5rem; left: .5rem; background: #000a; padding: .1rem .45rem; border-radius: 4px; font-size: 12px; }
+.zoom-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .6rem 1.2rem; padding: 0 1rem 1rem; }
+.zoom-actions > button { font-size: 16px; padding: .65rem 1.4rem; }
+.zoom-angles { display: flex; flex-wrap: wrap; gap: .4rem; }
+.zoom-angles button { color: #fff; border-color: #fff5; }
+.zoom-angles button.current { background: #fff2; border-color: #fff; }
+.zoom kbd { font: 11px ui-monospace, monospace; padding: .05rem .3rem; margin-left: .3rem; border: 1px solid currentColor; border-radius: 3px; opacity: .7; }
+.zoom-bar button.secondary { color: #fff; border-color: #fff5; }
 .zoom.rejected #zoom-fixed-fig { border-color: var(--danger); }
 .zoom.rejected #zoom-fixed { opacity: .35; }
 @media (max-width: 700px) {
