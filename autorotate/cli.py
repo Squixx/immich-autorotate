@@ -52,7 +52,7 @@ def _run(kind: str, params: dict) -> dict:
             nonlocal hits
             hits += 1
             if hits == 1:
-                typer.echo("\nStoppen na de lopende batch... (nog een keer Ctrl-C = hard)")
+                typer.echo("\nStopping after the current batch... (Ctrl-C again = hard stop)")
                 job.request_stop()
             else:
                 sys.exit(130)
@@ -65,8 +65,8 @@ def _run(kind: str, params: dict) -> dict:
             await asyncio.sleep(0.5)
             p = job.progress()
             total = f"/{p['total']}" if p["total"] else ""
-            extra = f" kandidaten {p['candidates']}" if kind == "scan" else ""
-            errs = f" fouten {p['error_count']}" if p["error_count"] else ""
+            extra = f" candidates {p['candidates']}" if kind == "scan" else ""
+            errs = f" errors {p['error_count']}" if p["error_count"] else ""
             line = (
                 f"{p['phase']}: {p['processed']}{total}{extra}{errs}"
                 f"{_fmt_eta(p['eta_seconds'])} {p['detail']}"
@@ -114,12 +114,12 @@ def web(
 def stats() -> None:
     """Count photos per year and per camera (same job as the Scope tab)."""
     r = _run("stats", {})
-    typer.echo(f"\n{r['total']} foto's\n\nJaar      aantal  gescand")
+    typer.echo(f"\n{r['total']} photos\n\nYear        count  scanned")
     for y in r["years"]:
         typer.echo(f"{y['year']:<8} {y['count']:>7} {y['scanned']:>8}")
-    typer.echo("\nMerk / model                              aantal  gescand")
+    typer.echo("\nMake / model                                count  scanned")
     for c in r["cameras"]:
-        name = f"{c['make'] or '(onbekend)'} / {c['model'] or '(onbekend)'}"
+        name = f"{c['make'] or '(unknown)'} / {c['model'] or '(unknown)'}"
         typer.echo(f"{name[:40]:<40} {c['count']:>7} {c['scanned']:>8}")
 
 
@@ -143,11 +143,11 @@ def scan(
     }
     r = _run("scan", params)
     typer.echo(
-        f"{r.get('found', 0)} gevonden, {r.get('scanned', 0)} gescand, "
-        f"{r.get('candidates', 0)} nieuwe kandidaten, "
-        f"{r.get('skipped_edited', 0)} overgeslagen (al bewerkt), {r.get('errors', 0)} fouten."
+        f"{r.get('found', 0)} found, {r.get('scanned', 0)} scanned, "
+        f"{r.get('candidates', 0)} new candidates, "
+        f"{r.get('skipped_edited', 0)} skipped (already edited), {r.get('errors', 0)} errors."
     )
-    typer.echo("Beoordelen gaat in de browser: autorotate web")
+    typer.echo("Review happens in the browser: autorotate web")
 
 
 @app.command()
@@ -163,14 +163,14 @@ def apply(
         rows = db.assets_with_status(conn, "accepted", limit=limit)
         for r in rows:
             typer.echo(f"{r['id']}  {r['final_angle']:>3}°  {settings.photo_url(r['id'])}")
-        typer.echo(f"{len(rows)} foto's zouden gedraaid worden.")
+        typer.echo(f"{len(rows)} photos would be rotated.")
         return
     r = _run("apply", {"limit": limit, "album": album})
     for aid in r.get("applied", []):
         typer.echo(settings.photo_url(aid))
     typer.echo(
-        f"{len(r.get('applied', []))} gedraaid, "
-        f"{len(r.get('skipped_edited', []))} overgeslagen, {r.get('errors', 0)} fouten."
+        f"{len(r.get('applied', []))} rotated, "
+        f"{len(r.get('skipped_edited', []))} skipped, {r.get('errors', 0)} errors."
     )
 
 
@@ -181,24 +181,24 @@ def undo(
 ) -> None:
     """Remove the rotation again (DELETE /assets/{id}/edits)."""
     if bool(asset) == all_:
-        typer.secho("Geef precies één van --asset of --all.", fg="red", err=True)
+        typer.secho("Give exactly one of --asset or --all.", fg="red", err=True)
         raise typer.Exit(2)
     r = _run("undo", {"asset": asset} if asset else {"all": True})
     typer.echo(
-        f"{len(r.get('undone', []))} teruggedraaid, "
-        f"{len(r.get('kept', []))} niet aangeraakt, {r.get('errors', 0)} fouten."
+        f"{len(r.get('undone', []))} undone, "
+        f"{len(r.get('kept', []))} left alone, {r.get('errors', 0)} errors."
     )
 
 
 @app.command()
 def predict(files: list[Path]) -> None:
-    """Fase 0: run the model on local image files. Talks to nobody."""
+    """Phase 0: run the model on local image files. Talks to nobody."""
     asyncio.run(model.ensure_model())
     clf = model.Classifier()
     for f in files:
         img = model.load_image(f.read_bytes())
         r = model.classify(clf, [img], config.DEFAULT_THRESHOLD)[0]
-        verdict = f"draai {r['pred_angle']}° rechtsom" if r["candidate"] else "staat goed"
+        verdict = f"rotate {r['pred_angle']}° clockwise" if r["candidate"] else "upright"
         ok = " (verified)" if r["verified"] else ""
         typer.echo(
             f"{f.name}: {verdict}{ok}  p0={r['p0']:.2f} p90={r['p90']:.2f} "
@@ -208,7 +208,7 @@ def predict(files: list[Path]) -> None:
 
 @app.command("try-rotate")
 def try_rotate(asset: str, angle: int = 90) -> None:
-    """Fase 0: rotate one asset in Immich, wait, then remove the edit again."""
+    """Phase 0: rotate one asset in Immich, wait, then remove the edit again."""
     from .immich import Immich
 
     settings = _settings()
@@ -216,14 +216,14 @@ def try_rotate(asset: str, angle: int = 90) -> None:
     async def main() -> None:
         async with Immich(settings) as imm:
             if await imm.get_edits(asset):
-                typer.secho("Dit asset heeft al edits; kies een ander.", fg="red", err=True)
+                typer.secho("This asset already has edits; pick another one.", fg="red", err=True)
                 raise typer.Exit(1)
             await imm.rotate(asset, angle)
-            typer.echo(f"Gedraaid met angle={angle}. Kijk: {settings.photo_url(asset)}")
-            await asyncio.to_thread(input, "Enter om de edit weer te verwijderen... ")
+            typer.echo(f"Rotated with angle={angle}. Look: {settings.photo_url(asset)}")
+            await asyncio.to_thread(input, "Press Enter to remove the edit again... ")
             await imm.delete_edits(asset)
             left = await imm.get_edits(asset)
-            typer.echo("Edit verwijderd." if not left else f"Nog edits over: {left}")
+            typer.echo("Edit removed." if not left else f"Edits left: {left}")
 
     asyncio.run(main())
 

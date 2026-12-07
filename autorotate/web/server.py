@@ -109,7 +109,7 @@ def create_app(state: State) -> FastAPI:
     async def lifespan(app: FastAPI):
         n = jobs.recover()
         if n:
-            log.info("%d onderbroken run(s) gemarkeerd", n)
+            log.info("marked %d interrupted run(s)", n)
         state.immich = Immich(state.settings, transport=state.transport)
         try:
             yield
@@ -145,9 +145,9 @@ def create_app(state: State) -> FastAPI:
             if path == "/":
                 return HTMLResponse(
                     "<!doctype html><meta charset=utf-8><title>autorotate</title>"
-                    "<p style='font:16px system-ui;margin:3rem'>Geen sessie. Open de link "
-                    "met <code>?token=</code> die <code>autorotate web</code> in de "
-                    "terminal print.</p>",
+                    "<p style='font:16px system-ui;margin:3rem'>No session. Open the link "
+                    "with <code>?token=</code> that <code>autorotate web</code> "
+                    "printed in the terminal.</p>",
                     status_code=401,
                 )
             return Response("No session", status_code=401)
@@ -167,7 +167,7 @@ def create_app(state: State) -> FastAPI:
 
     @app.get("/static/{name}")
     async def static(name: str) -> FileResponse:
-        if name not in ("app.js", "style.css"):
+        if name not in ("app.js", "i18n.js", "style.css"):
             raise HTTPException(404)
         return FileResponse(STATIC / name, headers={"Cache-Control": "no-store"})
 
@@ -204,7 +204,7 @@ def create_app(state: State) -> FastAPI:
             state.job.request_stop()
             return {"stopping": True}
         if jobs.holder():
-            raise HTTPException(409, "De lopende job is vanuit de CLI gestart; stop hem daar.")
+            raise HTTPException(409, "The running job was started from the CLI; stop it there.")
         return {"stopping": False}
 
     @app.post("/api/stats")
@@ -249,9 +249,9 @@ def create_app(state: State) -> FastAPI:
     async def review_save(body: ReviewIn) -> dict[str, Any]:
         for d in body.decisions:
             if not UUID.match(d.id):
-                raise HTTPException(422, f"Geen geldig asset-id: {d.id}")
+                raise HTTPException(422, f"Not a valid asset id: {d.id}")
             if d.accept and d.angle not in (90, 180, 270):
-                raise HTTPException(422, f"Hoek {d.angle} voor {d.id}: 90, 180 of 270")
+                raise HTTPException(422, f"Angle {d.angle} for {d.id}: must be 90, 180 or 270")
         conn = db.connect()
         try:
             n = db.save_decisions(conn, [d.model_dump() for d in body.decisions])
@@ -288,17 +288,17 @@ def create_app(state: State) -> FastAPI:
     async def undo_start(body: UndoIn) -> dict[str, Any]:
         if body.asset:
             if not UUID.match(body.asset):
-                raise HTTPException(422, "Geen geldig asset-id")
+                raise HTTPException(422, "Not a valid asset id")
             return _start(state, "undo", {"asset": body.asset})
         if not body.all:
-            raise HTTPException(422, "asset of all")
+            raise HTTPException(422, "asset or all")
         conn = db.connect()
         try:
             n = len(db.assets_with_status(conn, "applied"))
         finally:
             conn.close()
         if body.confirm != n:
-            raise HTTPException(422, f"Typ het aantal ({n}) over om te bevestigen.")
+            raise HTTPException(422, f"Type the number ({n}) to confirm.")
         return _start(state, "undo", {"all": True})
 
     @app.get("/api/runs")
@@ -378,13 +378,14 @@ def _card(state: State, r: dict[str, Any]) -> dict[str, Any]:
 
 def _start(state: State, kind: str, params: dict[str, Any]) -> dict[str, Any]:
     if state.task and not state.task.done():
-        raise HTTPException(409, f"Er loopt al een job: {state.job.kind if state.job else '?'}")
+        kind_ = state.job.kind if state.job else "?"
+        raise HTTPException(409, f"A job is already running: {kind_}")
     job = jobs.Job(kind, params, source="web")
     try:
         job.claim()
     except jobs.JobBusy as e:
-        src = e.holder.get("source", "?")
-        raise HTTPException(409, f"Er loopt al een job: {e.holder.get('kind')} ({src})") from None
+        held = f"{e.holder.get('kind')} ({e.holder.get('source', '?')})"
+        raise HTTPException(409, f"A job is already running: {held}") from None
     state.job = job
     state._status_cache = None
 
@@ -414,7 +415,7 @@ def _current(state: State) -> dict[str, Any] | None:
         "kind": h.get("kind"),
         "run_id": h.get("run_id"),
         "source": h.get("source", "cli"),
-        "phase": "loopt (CLI)",
+        "phase": "running (CLI)",
         "detail": "",
         "processed": (run or {}).get("processed") or 0,
         "total": (run or {}).get("total"),
@@ -450,9 +451,9 @@ async def _remote_status(state: State) -> dict[str, Any]:
     except ImmichError as e:
         hint = ""
         if e.status == 401:
-            hint = " De API-key is ongeldig of ingetrokken."
+            hint = " The API key is invalid or revoked."
         elif e.status == 403:
-            hint = " Waarschijnlijk ontbreekt de permissie asset.read."
+            hint = " Probably missing the asset.read permission."
         out["key_error"] = f"{e.message}{hint}"
     except httpx.HTTPError as e:
         out["key_error"] = str(e)
@@ -464,13 +465,13 @@ def serve(port: int = config.DEFAULT_PORT, open_browser: bool = True) -> None:
 
     host = config.HOST
     if host != "127.0.0.1":  # pragma: no cover - guard against a future edit
-        raise SystemExit("autorotate web bindt alleen op 127.0.0.1")
+        raise SystemExit("autorotate web only binds to 127.0.0.1")
     settings = config.load_settings()
     token = secrets.token_urlsafe(32)
     state = State(settings, token, port)
     app = create_app(state)
     url = f"http://127.0.0.1:{port}/?token={token}"
-    print(f"autorotate draait op {url}\nCtrl-C stopt de server (en een lopende job).", flush=True)
+    print(f"autorotate running at {url}\nCtrl-C stops the server and any running job.", flush=True)
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     uvicorn.run(

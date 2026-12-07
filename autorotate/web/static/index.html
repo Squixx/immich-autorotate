@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,81 +13,80 @@
   <div id="jobbar" class="jobbar" hidden>
     <div class="jobtext"><b id="jobkind"></b> <span id="jobphase"></span> <span id="jobnums" class="muted"></span></div>
     <div class="bar"><div id="jobfill"></div></div>
-    <button id="jobstop" class="small">Stoppen</button>
+    <button id="jobstop" class="small" data-i18n="job.stop">Stop</button>
   </div>
+  <select id="lang" class="lang" aria-label="Language"></select>
 </header>
 
 <nav class="tabs" id="tabs">
-  <a href="#overzicht">Overzicht</a>
-  <a href="#scope">Scope</a>
-  <a href="#scan">Scan</a>
-  <a href="#review">Review</a>
-  <a href="#toepassen">Toepassen</a>
-  <a href="#toegepast">Toegepast</a>
+  <a href="#overview" data-i18n="tab.overview">Overview</a>
+  <a href="#scope" data-i18n="tab.scope">Scope</a>
+  <a href="#scan" data-i18n="tab.scan">Scan</a>
+  <a href="#review" data-i18n="tab.review">Review</a>
+  <a href="#apply" data-i18n="tab.apply">Apply</a>
+  <a href="#applied" data-i18n="tab.applied">Applied</a>
 </nav>
 
 <main>
   <div id="flash" class="flash" hidden></div>
 
-  <section id="tab-overzicht" class="tab">
+  <section id="tab-overview" class="tab">
     <div id="statuscard" class="card"></div>
-    <h2>Laatste runs</h2>
+    <h2 data-i18n="ov.runs">Recent runs</h2>
     <div class="scroll"><table id="runs"></table></div>
   </section>
 
   <section id="tab-scope" class="tab">
-    <p>Tel alle foto's in Immich per jaar en per camera. Vink rijen aan om de scan te vullen.</p>
+    <p data-i18n="scope.intro"></p>
     <div class="row">
-      <button id="stats-start" class="gated">Tellen</button>
-      <button id="scope-use" class="secondary">Gebruik selectie voor scan</button>
+      <button id="stats-start" class="gated" data-i18n="scope.count">Count</button>
+      <button id="scope-use" class="secondary" data-i18n="scope.use">Use selection for scan</button>
       <span id="stats-meta" class="muted"></span>
     </div>
     <div class="split">
-      <div><h2>Per jaar</h2><div class="scroll"><table id="years"></table></div></div>
-      <div><h2>Per camera</h2><div class="scroll"><table id="cameras"></table></div></div>
+      <div><h2 data-i18n="scope.perYear">Per year</h2><div class="scroll"><table id="years"></table></div></div>
+      <div><h2 data-i18n="scope.perCamera">Per camera</h2><div class="scroll"><table id="cameras"></table></div></div>
     </div>
   </section>
 
   <section id="tab-scan" class="tab">
     <form id="scanform" class="card form">
-      <label>Genomen na <input type="date" name="taken_after"></label>
-      <label>Genomen voor <input type="date" name="taken_before"></label>
-      <label>Merk <input name="make" placeholder="bijv. samsung"></label>
-      <label>Model <input name="model" placeholder="bijv. GT-I9300"></label>
-      <label class="check"><input type="checkbox" name="unknown_make"> Alleen zonder merk in EXIF</label>
-      <label>Drempel <input type="number" name="threshold" min="0.3" max="0.99" step="0.05" value="0.6"></label>
-      <label class="check"><input type="checkbox" name="rescan"> Opnieuw scannen</label>
-      <p class="muted small">Opnieuw scannen slaat foto's over die al beoordeeld, toegepast of teruggedraaid zijn.</p>
-      <div class="row"><button type="submit" class="gated">Scan starten</button></div>
+      <label><span data-i18n="scan.after"></span> <input type="date" name="taken_after"></label>
+      <label><span data-i18n="scan.before"></span> <input type="date" name="taken_before"></label>
+      <label><span data-i18n="scan.make"></span> <input name="make" data-i18n-placeholder="scan.makeEg"></label>
+      <label><span data-i18n="scan.model"></span> <input name="model" data-i18n-placeholder="scan.modelEg"></label>
+      <label class="check"><input type="checkbox" name="unknown_make"> <span data-i18n="scan.unknownMake"></span></label>
+      <label><span data-i18n="scan.threshold"></span> <input type="number" name="threshold" min="0.3" max="0.99" step="0.05" value="0.6"></label>
+      <label class="check"><input type="checkbox" name="rescan"> <span data-i18n="scan.rescan"></span></label>
+      <p class="muted small" data-i18n="scan.rescanHint"></p>
+      <div class="row"><button type="submit" class="gated" data-i18n="scan.start">Start scan</button></div>
     </form>
     <div id="scanprogress" class="card" hidden></div>
   </section>
 
   <section id="tab-review" class="tab">
     <div class="row">
-      <label>Filter
+      <label><span data-i18n="review.filter"></span>
         <select id="review-filter">
-          <option value="all">Alle kandidaten</option>
-          <option value="verified">Alleen verified</option>
-          <option value="90">90° rechtsom</option>
-          <option value="180">180°</option>
-          <option value="270">90° linksom</option>
+          <option value="all" data-i18n="filter.all"></option>
+          <option value="verified" data-i18n="filter.verified"></option>
+          <option value="90" data-i18n="angle.90"></option>
+          <option value="180" data-i18n="angle.180"></option>
+          <option value="270" data-i18n="angle.270"></option>
         </select>
       </label>
-      <label>Grootte
+      <label><span data-i18n="review.size"></span>
         <select id="review-size">
-          <option value="s">Klein</option>
-          <option value="m">Middel</option>
-          <option value="l">Groot</option>
+          <option value="s" data-i18n="size.s"></option>
+          <option value="m" data-i18n="size.m"></option>
+          <option value="l" data-i18n="size.l"></option>
         </select>
       </label>
       <span id="review-meta" class="muted"></span>
       <span class="spacer"></span>
-      <button id="review-confirm">Pagina bevestigen ⏎</button>
+      <button id="review-confirm" data-i18n="review.confirm">Confirm page ⏎</button>
     </div>
-    <p class="muted small">Links het origineel, rechts na draaien. Klik of spatie = afwijzen. 1 / 2 / 3 = 90° / 180° / 270° rechtsom.
-      Pijltjes = selectie. Z of dubbelklik = groot bekijken: daar is Enter goed en X afwijzen, en beide gaan door naar de volgende.
-      Keuzes worden pas opgeslagen bij Pagina bevestigen; tot dan onthoudt deze browser ze.</p>
+    <p class="muted small" data-i18n="review.help"></p>
     <div id="review-grid" class="grid"></div>
   </section>
 
@@ -95,57 +94,58 @@
     <div class="zoom-bar">
       <span id="zoom-info"></span>
       <span class="spacer"></span>
-      <span class="muted small">← → bladeren zonder te kiezen · Esc sluiten</span>
-      <button id="zoom-close" type="button" class="secondary">Sluiten</button>
+      <span class="muted small" data-i18n="zoom.hint"></span>
+      <button id="zoom-close" type="button" class="secondary" data-i18n="zoom.close">Close</button>
     </div>
     <div class="zoom-pair">
-      <figure><img id="zoom-orig" alt="origineel"><figcaption>origineel</figcaption></figure>
-      <figure id="zoom-fixed-fig"><img id="zoom-fixed" alt="na draaien"><figcaption id="zoom-fixed-cap">gedraaid</figcaption></figure>
+      <figure><img id="zoom-orig" data-i18n-alt="original"><figcaption data-i18n="original"></figcaption></figure>
+      <figure id="zoom-fixed-fig"><img id="zoom-fixed" data-i18n-alt="rotated"><figcaption id="zoom-fixed-cap"></figcaption></figure>
     </div>
     <div class="zoom-actions">
-      <button id="zoom-reject" type="button" class="danger">✗ Afwijzen <kbd>X</kbd></button>
+      <button id="zoom-reject" type="button" class="danger"><span data-i18n="zoom.reject"></span> <kbd>X</kbd></button>
       <span class="zoom-angles">
-        <button type="button" class="secondary" data-angle="90">90° rechtsom <kbd>1</kbd></button>
-        <button type="button" class="secondary" data-angle="180">180° <kbd>2</kbd></button>
-        <button type="button" class="secondary" data-angle="270">90° linksom <kbd>3</kbd></button>
+        <button type="button" class="secondary" data-angle="90"><span data-i18n="angle.90"></span> <kbd>1</kbd></button>
+        <button type="button" class="secondary" data-angle="180"><span data-i18n="angle.180"></span> <kbd>2</kbd></button>
+        <button type="button" class="secondary" data-angle="270"><span data-i18n="angle.270"></span> <kbd>3</kbd></button>
       </span>
-      <button id="zoom-accept" type="button">✓ Goed <kbd>Enter</kbd></button>
+      <button id="zoom-accept" type="button"><span data-i18n="zoom.accept"></span> <kbd>Enter</kbd></button>
     </div>
   </div>
 
-  <section id="tab-toepassen" class="tab">
+  <section id="tab-apply" class="tab">
     <div class="card">
-      <p><b id="apply-count">0</b> geaccepteerde foto's wachten. Hieronder staat wat er gaat gebeuren.</p>
+      <p id="apply-intro"></p>
       <div class="row">
-        <label>Maximaal <input id="apply-limit" type="number" min="1" value="20"></label>
-        <label class="check"><input id="apply-album" type="checkbox" checked> Toevoegen aan album '<span id="album-name"></span>'</label>
-        <button id="apply-start" class="gated">Draai foto's</button>
+        <label><span data-i18n="apply.max"></span> <input id="apply-limit" type="number" min="1" value="20"></label>
+        <label class="check"><input id="apply-album" type="checkbox" checked> <span id="album-label"></span></label>
+        <button id="apply-start" class="gated"></button>
       </div>
       <div id="apply-confirm" class="confirm" hidden>
         <span id="apply-confirm-text"></span>
-        <button id="apply-yes" class="danger">Ja, draaien</button>
-        <button id="apply-no" class="secondary">Annuleren</button>
+        <button id="apply-yes" class="danger"></button>
+        <button id="apply-no" class="secondary" data-i18n="apply.cancel">Cancel</button>
       </div>
     </div>
     <div id="apply-result" class="card" hidden></div>
     <div id="apply-grid" class="grid small"></div>
   </section>
 
-  <section id="tab-toegepast" class="tab">
+  <section id="tab-applied" class="tab">
     <div class="card">
       <div class="row">
-        <span><b id="applied-count">0</b> foto's gedraaid door deze tool.</span>
+        <span id="applied-intro"></span>
         <span class="spacer"></span>
-        <label>Typ het aantal om alles terug te draaien <input id="undo-confirm" type="number" min="0" style="width:6em"></label>
-        <button id="undo-all" class="danger gated">Alles terugdraaien</button>
+        <label><span data-i18n="applied.typeToUndo"></span> <input id="undo-confirm" type="number" min="0" style="width:6em"></label>
+        <button id="undo-all" class="danger gated" data-i18n="applied.undoAll">Undo everything</button>
       </div>
     </div>
     <div id="applied-grid" class="grid small"></div>
-    <h2>Overgeslagen: al bewerkt in Immich</h2>
-    <p class="muted small">Deze foto's hadden al edits. Draai ze met de hand in de Immich-editor.</p>
+    <h2 data-i18n="applied.skippedTitle"></h2>
+    <p class="muted small" data-i18n="applied.skippedHint"></p>
     <ul id="skipped" class="links"></ul>
   </section>
 </main>
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,380 @@
+"use strict";
+
+// UI strings. English is the fallback for any key a translation lacks. A key with an
+// "_one" variant uses it when vars.n === 1. Numbers in vars are formatted for the
+// locale. Strings whose key ends in "Html" are inserted as HTML: their vars must be
+// numbers or already escaped.
+const I18N = {
+  en: {
+    "lang.label": "Language",
+    "job.stop": "Stop",
+    "job.stopping": "stopping after this batch…",
+    "job.failed": "{name} failed: {err}",
+    "job.stopped": "{name} stopped.",
+    "job.done": "{name} done.",
+    "n.candidates": "{n} candidates",
+    "n.candidates_one": "1 candidate",
+    "n.errors": "{n} errors",
+    "n.errors_one": "1 error",
+    "eta.h": "{h} h {m} min left",
+    "eta.m": "{m} min left",
+    "eta.s": "{s} s left",
+    "err.session": "Session expired. Restart autorotate web and open the new link.",
+
+    "tab.overview": "Overview",
+    "tab.scope": "Scope",
+    "tab.scan": "Scan",
+    "tab.review": "Review",
+    "tab.apply": "Apply",
+    "tab.applied": "Applied",
+
+    "kind.stats": "Count",
+    "kind.scan": "Scan",
+    "kind.apply": "Apply",
+    "kind.undo": "Undo",
+
+    "phase.starting": "starting",
+    "phase.done": "done",
+    "phase.counting": "counting",
+    "phase.downloading model": "downloading model",
+    "phase.loading model": "loading model",
+    "phase.searching": "searching",
+    "phase.scanning": "scanning",
+    "phase.applying": "applying",
+    "phase.undoing": "undoing",
+    "phase.running (CLI)": "running (CLI)",
+
+    "status.upright": "upright",
+    "status.candidate": "candidate",
+    "status.accepted": "accepted",
+    "status.rejected": "rejected",
+    "status.applied": "applied",
+    "status.undone": "undone",
+    "status.skipped_edited": "already edited",
+    "status.error": "error",
+
+    "run.done": "done",
+    "run.stopped": "stopped",
+    "run.failed": "failed",
+    "run.running": "running",
+    "run.interrupted": "interrupted",
+
+    "angle.90": "90° clockwise",
+    "angle.180": "180°",
+    "angle.270": "90° counter-clockwise",
+    "original": "original",
+    "rotated": "rotated",
+    "rejected": "rejected",
+    "unknown": "unknown",
+    "none": "None.",
+
+    "counts.none": "nothing scanned yet",
+    "version.unreachable": "· Immich unreachable",
+    "ov.runs": "Recent runs",
+    "ov.version": "Version",
+    "ov.apiKey": "API key",
+    "ov.model": "Model",
+    "ov.otherMajor": "v{v}: a major version other than 3. Scan, apply and undo are disabled; check /api/spec first.",
+    "ov.unreachable": "unreachable: {err}",
+    "ov.keyOk": "works",
+    "ov.modelPresent": "present",
+    "ov.modelMissing": "not downloaded yet (80 MB, happens on the first scan)",
+    "ov.perms": "Required permissions: asset.read, asset.view, asset.edit.get, asset.edit.create, asset.edit.delete, and for the album album.create and albumAsset.create.",
+    "runs.kind": "Kind",
+    "runs.start": "Start",
+    "runs.end": "End",
+    "runs.status": "Status",
+    "runs.processed": "Processed",
+    "runs.params": "Parameters",
+
+    "scope.intro": "Count all photos in Immich per year and per camera. Tick rows to fill in the scan.",
+    "scope.count": "Count",
+    "scope.use": "Use selection for scan",
+    "scope.perYear": "Per year",
+    "scope.perCamera": "Per camera",
+    "scope.gap": "Years are not contiguous: the scan covers the whole range from the first to the last year.",
+    "stats.none": "Not counted yet.",
+    "stats.meta": "{n} photos, counted {date}",
+    "stats.incomplete": " (incomplete, stopped)",
+    "col.year": "Year",
+    "col.photos": "Photos",
+    "col.scanned": "Scanned",
+    "col.make": "Make",
+    "col.model": "Model",
+
+    "scan.after": "Taken after",
+    "scan.before": "Taken before",
+    "scan.make": "Make",
+    "scan.makeEg": "e.g. samsung",
+    "scan.model": "Model",
+    "scan.modelEg": "e.g. GT-I9300",
+    "scan.unknownMake": "Only photos without a make in EXIF",
+    "scan.threshold": "Threshold",
+    "scan.rescan": "Scan again",
+    "scan.rescanHint": "Scanning again still skips photos that were reviewed, applied or undone.",
+    "scan.start": "Start scan",
+    "scan.started": "Scan started.",
+    "scan.soFarHtml": "Candidates so far: <b>{n}</b>. You can already <a href=\"#review\">review</a> while the scan runs.",
+    "scan.lastErrors": "Latest errors ({n} in total):",
+    "scan.failed": "Scan failed: {err}",
+    "scan.doneTitle": "Scan done.",
+    "scan.stoppedTitle": "Scan stopped.",
+    "scan.summary": "{found} found, {scanned} scanned, {skipped} skipped (already edited), {errors} errors.",
+    "scan.reviewLink": "Review {n} new candidates →",
+    "scan.reviewLink_one": "Review 1 new candidate →",
+
+    "review.filter": "Filter",
+    "filter.all": "All candidates",
+    "filter.verified": "Verified only",
+    "review.size": "Size",
+    "size.s": "Small",
+    "size.m": "Medium",
+    "size.l": "Large",
+    "review.confirm": "Confirm page ⏎",
+    "review.help": "Original on the left, rotated on the right. Click or Space rejects. 1 / 2 / 3 = 90° / 180° / 270° clockwise. Arrow keys move the selection. Z or a double-click opens the photo large: there Enter accepts and X rejects, and both move on to the next photo. Choices are saved when you confirm the page; until then this browser remembers them.",
+    "review.meta": "{n} to review",
+    "review.page": ", page {p}",
+    "review.none": "Nothing to review.",
+    "review.restored": " ({n} unconfirmed choices restored)",
+    "review.restored_one": " (1 unconfirmed choice restored)",
+    "review.adjusted": " (changed)",
+    "review.last": "That was the last photo on this page. Enter confirms the page.",
+    "review.saved": "{acc} accepted, {rej} rejected.",
+    "zoom.hint": "← → browse without deciding · Esc closes",
+    "zoom.close": "Close",
+    "zoom.reject": "✗ Reject",
+    "zoom.accept": "✓ Accept",
+    "zoom.rotatedAs": "rotated: {angle}",
+
+    "apply.waitingHtml": "<b>{n}</b> accepted photos are waiting. The tiles below show what will happen.",
+    "apply.waitingHtml_one": "<b>1</b> accepted photo is waiting. The tile below shows what will happen.",
+    "apply.max": "At most",
+    "apply.album": "Add to album '{name}'",
+    "apply.rotateN": "Rotate {n} photos",
+    "apply.rotateN_one": "Rotate 1 photo",
+    "apply.sure": "Are you sure? {n} photos will be rotated in Immich.",
+    "apply.sure_one": "Are you sure? 1 photo will be rotated in Immich.",
+    "apply.yes": "Yes, rotate {n} photos",
+    "apply.yes_one": "Yes, rotate 1 photo",
+    "apply.cancel": "Cancel",
+    "apply.started": "Apply started.",
+    "apply.failed": "Failed: {err}",
+    "apply.resultHtml": "<b>{applied} rotated</b>, {skipped} skipped (already had edits), {errors} errors.",
+    "apply.check": "Check them in Immich and in the app on your phone.",
+
+    "applied.introHtml": "<b>{n}</b> photos rotated by this tool.",
+    "applied.introHtml_one": "<b>1</b> photo rotated by this tool.",
+    "applied.typeToUndo": "Type the number to undo everything",
+    "applied.undoAll": "Undo everything",
+    "applied.undo": "Undo",
+    "applied.none": "Nothing applied yet.",
+    "applied.skippedTitle": "Skipped: already edited in Immich",
+    "applied.skippedHint": "These photos already had edits. Rotate them by hand in the Immich editor.",
+    "undo.started": "Undo started.",
+    "undo.allStarted": "Undoing everything.",
+  },
+
+  nl: {
+    "lang.label": "Taal",
+    "job.stop": "Stoppen",
+    "job.stopping": "stopt na deze batch…",
+    "job.failed": "{name} mislukt: {err}",
+    "job.stopped": "{name} gestopt.",
+    "job.done": "{name} klaar.",
+    "n.candidates": "{n} kandidaten",
+    "n.candidates_one": "1 kandidaat",
+    "n.errors": "{n} fouten",
+    "n.errors_one": "1 fout",
+    "eta.h": "nog {h} u {m} min",
+    "eta.m": "nog {m} min",
+    "eta.s": "nog {s} s",
+    "err.session": "Sessie verlopen. Start autorotate web opnieuw en open de nieuwe link.",
+
+    "tab.overview": "Overzicht",
+    "tab.apply": "Toepassen",
+    "tab.applied": "Toegepast",
+
+    "kind.stats": "Tellen",
+    "kind.apply": "Toepassen",
+    "kind.undo": "Terugdraaien",
+
+    "phase.starting": "starten",
+    "phase.done": "klaar",
+    "phase.counting": "tellen",
+    "phase.downloading model": "model downloaden",
+    "phase.loading model": "model laden",
+    "phase.searching": "zoeken",
+    "phase.scanning": "scannen",
+    "phase.applying": "toepassen",
+    "phase.undoing": "terugdraaien",
+    "phase.running (CLI)": "loopt (CLI)",
+
+    "status.upright": "goed",
+    "status.candidate": "kandidaat",
+    "status.accepted": "geaccepteerd",
+    "status.rejected": "afgewezen",
+    "status.applied": "toegepast",
+    "status.undone": "teruggedraaid",
+    "status.skipped_edited": "al bewerkt",
+    "status.error": "fout",
+
+    "run.done": "klaar",
+    "run.stopped": "gestopt",
+    "run.failed": "mislukt",
+    "run.running": "loopt",
+    "run.interrupted": "onderbroken",
+
+    "angle.90": "90° rechtsom",
+    "angle.270": "90° linksom",
+    "original": "origineel",
+    "rotated": "gedraaid",
+    "rejected": "afgewezen",
+    "unknown": "onbekend",
+    "none": "Geen.",
+
+    "counts.none": "nog niets gescand",
+    "version.unreachable": "· Immich onbereikbaar",
+    "ov.runs": "Laatste runs",
+    "ov.version": "Versie",
+    "ov.apiKey": "API-key",
+    "ov.otherMajor": "v{v}: andere major dan 3. Scan, toepassen en terugdraaien staan uit; controleer eerst /api/spec.",
+    "ov.unreachable": "onbereikbaar: {err}",
+    "ov.keyOk": "werkt",
+    "ov.modelPresent": "aanwezig",
+    "ov.modelMissing": "nog niet gedownload (80 MB, gebeurt bij de eerste scan)",
+    "ov.perms": "Benodigde permissies: asset.read, asset.view, asset.edit.get, asset.edit.create, asset.edit.delete, en voor het album album.create en albumAsset.create.",
+    "runs.kind": "Soort",
+    "runs.end": "Einde",
+    "runs.processed": "Verwerkt",
+
+    "scope.intro": "Tel alle foto's in Immich per jaar en per camera. Vink rijen aan om de scan te vullen.",
+    "scope.count": "Tellen",
+    "scope.use": "Gebruik selectie voor scan",
+    "scope.perYear": "Per jaar",
+    "scope.gap": "Niet-aaneengesloten jaren: de scan neemt de hele reeks van eerste tot laatste jaar.",
+    "stats.none": "Nog niet geteld.",
+    "stats.meta": "{n} foto's, geteld {date}",
+    "stats.incomplete": " (onvolledig, gestopt)",
+    "col.year": "Jaar",
+    "col.photos": "Foto's",
+    "col.scanned": "Gescand",
+    "col.make": "Merk",
+
+    "scan.after": "Genomen na",
+    "scan.before": "Genomen voor",
+    "scan.make": "Merk",
+    "scan.makeEg": "bijv. samsung",
+    "scan.modelEg": "bijv. GT-I9300",
+    "scan.unknownMake": "Alleen zonder merk in EXIF",
+    "scan.threshold": "Drempel",
+    "scan.rescan": "Opnieuw scannen",
+    "scan.rescanHint": "Opnieuw scannen slaat foto's over die al beoordeeld, toegepast of teruggedraaid zijn.",
+    "scan.start": "Scan starten",
+    "scan.started": "Scan gestart.",
+    "scan.soFarHtml": "Kandidaten tot nu toe: <b>{n}</b>. Je kunt al <a href=\"#review\">beoordelen</a> terwijl de scan loopt.",
+    "scan.lastErrors": "Laatste fouten ({n} totaal):",
+    "scan.failed": "Scan mislukt: {err}",
+    "scan.doneTitle": "Scan klaar.",
+    "scan.stoppedTitle": "Scan gestopt.",
+    "scan.summary": "{found} gevonden, {scanned} gescand, {skipped} overgeslagen (al bewerkt), {errors} fouten.",
+    "scan.reviewLink": "{n} nieuwe kandidaten beoordelen →",
+    "scan.reviewLink_one": "1 nieuwe kandidaat beoordelen →",
+
+    "filter.all": "Alle kandidaten",
+    "filter.verified": "Alleen verified",
+    "review.size": "Grootte",
+    "size.s": "Klein",
+    "size.m": "Middel",
+    "size.l": "Groot",
+    "review.confirm": "Pagina bevestigen ⏎",
+    "review.help": "Links het origineel, rechts na draaien. Klik of spatie = afwijzen. 1 / 2 / 3 = 90° / 180° / 270° rechtsom. Pijltjes = selectie. Z of dubbelklik = groot bekijken: daar is Enter goed en X afwijzen, en beide gaan door naar de volgende. Keuzes worden pas opgeslagen bij Pagina bevestigen; tot dan onthoudt deze browser ze.",
+    "review.meta": "{n} te beoordelen",
+    "review.page": ", pagina {p}",
+    "review.none": "Niets te beoordelen.",
+    "review.restored": " ({n} onbevestigde keuzes teruggezet)",
+    "review.restored_one": " (1 onbevestigde keuze teruggezet)",
+    "review.adjusted": " (aangepast)",
+    "review.last": "Laatste foto van deze pagina. Enter = pagina bevestigen.",
+    "review.saved": "{acc} geaccepteerd, {rej} afgewezen.",
+    "zoom.hint": "← → bladeren zonder te kiezen · Esc sluiten",
+    "zoom.close": "Sluiten",
+    "zoom.reject": "✗ Afwijzen",
+    "zoom.accept": "✓ Goed",
+    "zoom.rotatedAs": "gedraaid: {angle}",
+
+    "apply.waitingHtml": "<b>{n}</b> geaccepteerde foto's wachten. Hieronder staat wat er gaat gebeuren.",
+    "apply.waitingHtml_one": "<b>1</b> geaccepteerde foto wacht. Hieronder staat wat er gaat gebeuren.",
+    "apply.max": "Maximaal",
+    "apply.album": "Toevoegen aan album '{name}'",
+    "apply.rotateN": "Draai {n} foto's",
+    "apply.rotateN_one": "Draai 1 foto",
+    "apply.sure": "Weet je het zeker? {n} foto's worden in Immich gedraaid.",
+    "apply.sure_one": "Weet je het zeker? 1 foto wordt in Immich gedraaid.",
+    "apply.yes": "Ja, draai {n} foto's",
+    "apply.yes_one": "Ja, draai 1 foto",
+    "apply.cancel": "Annuleren",
+    "apply.started": "Toepassen gestart.",
+    "apply.failed": "Mislukt: {err}",
+    "apply.resultHtml": "<b>{applied} gedraaid</b>, {skipped} overgeslagen (had al edits), {errors} fouten.",
+    "apply.check": "Controleer ze in Immich én in de app op je telefoon.",
+
+    "applied.introHtml": "<b>{n}</b> foto's gedraaid door deze tool.",
+    "applied.introHtml_one": "<b>1</b> foto gedraaid door deze tool.",
+    "applied.typeToUndo": "Typ het aantal om alles terug te draaien",
+    "applied.undoAll": "Alles terugdraaien",
+    "applied.undo": "Terugdraaien",
+    "applied.none": "Nog niets toegepast.",
+    "applied.skippedTitle": "Overgeslagen: al bewerkt in Immich",
+    "applied.skippedHint": "Deze foto's hadden al edits. Draai ze met de hand in de Immich-editor.",
+    "undo.started": "Terugdraaien gestart.",
+    "undo.allStarted": "Alles terugdraaien gestart.",
+  },
+};
+
+const LANG_NAMES = { en: "English", nl: "Nederlands" };
+
+const LANG = (() => {
+  let saved = null;
+  try { saved = localStorage.getItem("lang"); } catch { /* storage blocked */ }
+  if (saved && I18N[saved]) return saved;
+  for (const l of navigator.languages || [navigator.language || "en"]) {
+    const k = String(l).slice(0, 2).toLowerCase();
+    if (I18N[k]) return k;
+  }
+  return "en";
+})();
+
+// Dutch formats numbers and dates the Dutch way; English follows the browser's own
+// English variant (en-GB vs en-US), or plain "en" when the browser isn't English.
+const LOCALE = LANG === "nl" ? "nl-NL" : /^en\b/i.test(navigator.language || "") ? navigator.language : "en";
+
+function t(key, vars = {}) {
+  const tr = I18N[LANG], en = I18N.en;
+  const one = vars.n === 1 ? tr[`${key}_one`] ?? en[`${key}_one`] : undefined;
+  const s = one ?? tr[key] ?? en[key] ?? key;
+  return s.replace(/\{(\w+)\}/g, (m, k) => {
+    if (!(k in vars)) return m;
+    const v = vars[k];
+    return typeof v === "number" ? v.toLocaleString(LOCALE) : String(v ?? "");
+  });
+}
+
+// Fill the static page: data-i18n sets text, data-i18n-placeholder / -alt set attributes.
+function applyI18n() {
+  document.documentElement.lang = LANG;
+  document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => (el.placeholder = t(el.dataset.i18nPlaceholder)));
+  document.querySelectorAll("[data-i18n-alt]").forEach((el) => (el.alt = t(el.dataset.i18nAlt)));
+  // the "rejected" label on review tiles is a CSS ::after
+  document.documentElement.style.setProperty("--rejected-label", JSON.stringify(t("rejected")));
+  const sel = document.getElementById("lang");
+  if (sel) {
+    sel.innerHTML = Object.entries(LANG_NAMES).map(([k, name]) => `<option value="${k}">${name}</option>`).join("");
+    sel.value = LANG;
+    sel.setAttribute("aria-label", t("lang.label"));
+    sel.addEventListener("change", () => {
+      try { localStorage.setItem("lang", sel.value); } catch { /* storage blocked */ }
+      location.reload(); // review drafts live in localStorage, so nothing is lost
+    });
+  }
+}

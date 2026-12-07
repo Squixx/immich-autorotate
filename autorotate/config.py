@@ -19,7 +19,7 @@ HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 
 REQUIRED_MAJOR = 3
-ALBUM_NAME = "Automatisch gedraaid"
+ALBUM_NAME = os.environ.get("AUTOROTATE_ALBUM", "").strip() or "Auto-rotated"
 DEFAULT_THRESHOLD = 0.6
 DEFAULT_APPLY_LIMIT = 20
 REVIEW_PAGE_SIZE = 24
@@ -48,8 +48,7 @@ def load_settings() -> Settings:
     missing = [n for n, v in (("IMMICH_URL", url), ("IMMICH_API_KEY", key)) if not v]
     if missing:
         raise ConfigError(
-            f"{', '.join(missing)} ontbreekt. Zet het in {PROJECT_ROOT / '.env'} "
-            "(zie .env.example)."
+            f"{', '.join(missing)} not set. Put it in {PROJECT_ROOT / '.env'} (see .env.example)."
         )
     url = url.rstrip("/")
     if url.endswith("/api"):

@@ -1,16 +1,20 @@
 "use strict";
+/* global t, applyI18n, LOCALE */
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const fmtN = (n) => (n ?? 0).toLocaleString("nl-NL");
-const fmtDate = (s) => (s ? new Date(s).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" }) : "");
-const angleName = { 90: "90° rechtsom", 180: "180°", 270: "90° linksom" };
-const STATUS_NL = {
-  upright: "goed", candidate: "kandidaat", accepted: "geaccepteerd", rejected: "afgewezen",
-  applied: "toegepast", undone: "teruggedraaid", skipped_edited: "al bewerkt", error: "fout",
-};
-const KIND_NL = { stats: "Tellen", scan: "Scan", apply: "Toepassen", undo: "Terugdraaien" };
+const fmtN = (n) => (n ?? 0).toLocaleString(LOCALE);
+const fmtDate = (s) => (s ? new Date(s).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" }) : "");
+// a value the dictionary doesn't know (a new server phase, say) shows as-is
+const tv = (group, v) => { const k = `${group}.${v}`, s = t(k); return s === k ? String(v ?? "") : s; };
+const angleName = (a) => tv("angle", a);
+const statusName = (s) => tv("status", s);
+const kindName = (k) => tv("kind", k);
+const runStatus = (s) => tv("run", s);
+const phaseName = (p) => tv("phase", p);
+// stats results from before the English rename say "onbekend"
+const isUnknownYear = (y) => !/^\d{4}$/.test(String(y));
 
 async function api(path, body) {
   const opt = { headers: { "X-Autorotate": "1" }, credentials: "same-origin" };
@@ -23,7 +27,7 @@ async function api(path, body) {
   if (!r.ok) {
     let msg = r.statusText;
     try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch { /* text */ }
-    if (r.status === 401) msg = "Sessie verlopen. Start autorotate web opnieuw en open de nieuwe link.";
+    if (r.status === 401) msg = t("err.session");
     throw new Error(msg);
   }
   return r.status === 204 ? null : r.json();
@@ -44,27 +48,27 @@ async function guarded(fn) {
 
 // --- global state -----------------------------------------------------------
 
-const S = { status: null, job: null, lastRunId: null, tab: "overzicht" };
+const S = { status: null, job: null, lastRunId: null, tab: "overview" };
 
 function fmtEta(s) {
   if (s == null) return "";
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-  return h ? `nog ${h} u ${m} min` : m ? `nog ${m} min` : `nog ${s} s`;
+  return h ? t("eta.h", { h, m }) : m ? t("eta.m", { m }) : t("eta.s", { s: Math.round(s) });
 }
 
 async function refreshStatus(fresh = false) {
   const s = await guarded(() => api(`/api/status${fresh ? "?fresh=1" : ""}`));
   if (!s) return;
   S.status = s;
-  $("#version").textContent = s.version ? `· Immich v${s.version}` : "· Immich onbereikbaar";
+  $("#version").textContent = s.version ? `· Immich v${s.version}` : t("version.unreachable");
   $("#version").className = s.version_ok ? "muted" : "bad";
   $("#counts").innerHTML = Object.entries(s.counts)
     .filter(([, n]) => n > 0)
-    .map(([k, n]) => `<span>${esc(STATUS_NL[k] || k)} <b>${fmtN(n)}</b></span>`)
-    .join("") || "<span>nog niets gescand</span>";
-  $("#album-name").textContent = s.album;
+    .map(([k, n]) => `<span>${esc(statusName(k))} <b>${fmtN(n)}</b></span>`)
+    .join("") || `<span>${esc(t("counts.none"))}</span>`;
+  $("#album-label").textContent = t("apply.album", { name: s.album });
   updateGates();
-  if (S.tab === "overzicht") renderOverview();
+  if (S.tab === "overview") renderOverview();
 }
 
 function updateGates() {
@@ -82,11 +86,11 @@ async function pollJob() {
   const bar = $("#jobbar");
   if (j) {
     bar.hidden = false;
-    $("#jobkind").textContent = KIND_NL[j.kind] || j.kind;
-    $("#jobphase").textContent = j.stopping ? "stopt na deze batch…" : j.phase;
+    $("#jobkind").textContent = kindName(j.kind);
+    $("#jobphase").textContent = j.stopping ? t("job.stopping") : phaseName(j.phase);
     const tot = j.total ? ` / ${fmtN(j.total)}` : "";
-    const cand = j.kind === "scan" && j.candidates != null ? ` · ${fmtN(j.candidates)} kandidaten` : "";
-    const err = j.error_count ? ` · ${fmtN(j.error_count)} fouten` : "";
+    const cand = j.kind === "scan" && j.candidates != null ? ` · ${t("n.candidates", { n: j.candidates })}` : "";
+    const err = j.error_count ? ` · ${t("n.errors", { n: j.error_count })}` : "";
     $("#jobnums").textContent = `${fmtN(j.processed)}${tot}${cand}${err} ${fmtEta(j.eta_seconds)} ${j.detail || ""}`;
     $("#jobfill").style.width = j.total ? `${Math.min(100, (100 * j.processed) / j.total)}%` : "0";
     $("#jobstop").hidden = !j.stoppable;
@@ -102,9 +106,9 @@ async function pollJob() {
 function onJobFinished(last) {
   refreshStatus(true);
   if (!last) return;
-  const name = KIND_NL[last.kind] || last.kind;
-  if (last.status === "failed") flash(`${name} mislukt: ${last.result?.error || ""}`, "error");
-  else flash(`${name} ${last.status === "stopped" ? "gestopt" : "klaar"}.`);
+  const name = kindName(last.kind);
+  if (last.status === "failed") flash(t("job.failed", { name, err: last.result?.error || "" }), "error");
+  else flash(t(last.status === "stopped" ? "job.stopped" : "job.done", { name }));
   if (last.kind === "stats") loadStats();
   if (last.kind === "apply") { renderApplyResult(last); loadApply(); }
   if (last.kind === "undo") loadApplied();
@@ -114,23 +118,23 @@ function onJobFinished(last) {
 // --- tabs -------------------------------------------------------------------
 
 const loaders = {
-  overzicht: renderOverview,
+  overview: renderOverview,
   scope: loadStats,
   scan: () => {},
   review: () => loadReview(),
-  toepassen: loadApply,
-  toegepast: loadApplied,
+  apply: loadApply,
+  applied: loadApplied,
 };
 
 function showTab() {
-  const t = (location.hash || "#overzicht").slice(1);
-  S.tab = loaders[t] ? t : "overzicht";
+  const h = (location.hash || "#overview").slice(1);
+  S.tab = loaders[h] ? h : "overview";
   $$(".tab").forEach((s) => s.classList.toggle("active", s.id === `tab-${S.tab}`));
   $$("#tabs a").forEach((a) => a.classList.toggle("active", a.hash === `#${S.tab}`));
   loaders[S.tab]();
 }
 
-// --- overzicht --------------------------------------------------------------
+// --- overview ---------------------------------------------------------------
 
 async function renderOverview() {
   const s = S.status;
@@ -138,26 +142,30 @@ async function renderOverview() {
     const ver = s.version
       ? s.version_ok
         ? `<span class="good">v${esc(s.version)}</span>`
-        : `<span class="bad">v${esc(s.version)}: andere major dan 3. Scan, toepassen en terugdraaien staan uit; controleer eerst /api/spec.</span>`
-      : `<span class="bad">onbereikbaar: ${esc(s.version_error)}</span>`;
-    const key = s.key_ok ? `<span class="good">werkt</span>` : `<span class="bad">${esc(s.key_error || "onbekend")}</span>`;
+        : `<span class="bad">${esc(t("ov.otherMajor", { v: s.version }))}</span>`
+      : `<span class="bad">${esc(t("ov.unreachable", { err: s.version_error }))}</span>`;
+    const key = s.key_ok
+      ? `<span class="good">${esc(t("ov.keyOk"))}</span>`
+      : `<span class="bad">${esc(s.key_error || t("unknown"))}</span>`;
+    const mdl = s.model_present ? `<span class="good">${esc(t("ov.modelPresent"))}</span>` : esc(t("ov.modelMissing"));
     $("#statuscard").innerHTML = `
       <table>
         <tr><th>Immich</th><td><a href="${esc(s.immich_url)}" target="_blank" rel="noopener">${esc(s.immich_url)}</a></td></tr>
-        <tr><th>Versie</th><td>${ver}</td></tr>
-        <tr><th>API-key</th><td>${key}</td></tr>
-        <tr><th>Model</th><td>${s.model_present ? '<span class="good">aanwezig</span>' : "nog niet gedownload (80 MB, gebeurt bij de eerste scan)"}</td></tr>
+        <tr><th>${esc(t("ov.version"))}</th><td>${ver}</td></tr>
+        <tr><th>${esc(t("ov.apiKey"))}</th><td>${key}</td></tr>
+        <tr><th>${esc(t("ov.model"))}</th><td>${mdl}</td></tr>
       </table>
-      <p class="muted small">Benodigde permissies: asset.read, asset.view, asset.edit.get, asset.edit.create, asset.edit.delete, en voor het album album.create en albumAsset.create.</p>`;
+      <p class="muted small">${esc(t("ov.perms"))}</p>`;
   }
   const runs = await guarded(() => api("/api/runs"));
   if (!runs) return;
+  const th = (k, cls = "") => `<th${cls ? ` class=${cls}` : ""}>${esc(t(k))}</th>`;
   $("#runs").innerHTML =
-    "<tr><th>#</th><th>Soort</th><th>Start</th><th>Einde</th><th>Status</th><th class=num>Verwerkt</th><th>Immich</th><th>Parameters</th></tr>" +
+    `<tr><th>#</th>${th("runs.kind")}${th("runs.start")}${th("runs.end")}${th("runs.status")}${th("runs.processed", "num")}<th>Immich</th>${th("runs.params")}</tr>` +
     runs.map((r) => `<tr>
-      <td>${r.id}</td><td>${esc(KIND_NL[r.kind] || r.kind)}</td>
+      <td>${r.id}</td><td>${esc(kindName(r.kind))}</td>
       <td>${fmtDate(r.started_at)}</td><td>${fmtDate(r.finished_at)}</td>
-      <td class="${r.status === "failed" ? "bad" : ""}" title="${esc(r.result?.error || "")}">${esc(r.status)}</td>
+      <td class="${r.status === "failed" ? "bad" : ""}" title="${esc(r.result?.error || "")}">${esc(runStatus(r.status))}</td>
       <td class=num>${fmtN(r.processed)}${r.total ? " / " + fmtN(r.total) : ""}</td>
       <td>${esc(r.immich_version || "")}</td>
       <td class="muted small">${esc(paramsText(r.params))}</td></tr>`).join("");
@@ -174,17 +182,20 @@ function paramsText(p) {
 async function loadStats() {
   const r = await guarded(() => api("/api/stats"));
   if (!r) {
-    $("#stats-meta").textContent = "Nog niet geteld.";
+    $("#stats-meta").textContent = t("stats.none");
     $("#years").innerHTML = $("#cameras").innerHTML = "";
     return;
   }
-  $("#stats-meta").textContent = `${fmtN(r.total)} foto's, geteld ${fmtDate(r.finished_at)}${r.complete === false ? " (onvolledig, gestopt)" : ""}`;
-  $("#years").innerHTML = "<tr><th></th><th>Jaar</th><th class=num>Foto's</th><th class=num>Gescand</th></tr>" +
-    r.years.map((y) => `<tr><td><input type=checkbox data-year="${esc(y.year)}" ${y.year === "onbekend" ? "disabled" : ""}></td>
-      <td>${esc(y.year)}</td><td class=num>${fmtN(y.count)}</td><td class=num>${fmtN(y.scanned)}</td></tr>`).join("");
-  $("#cameras").innerHTML = "<tr><th></th><th>Merk</th><th>Model</th><th class=num>Foto's</th><th class=num>Gescand</th></tr>" +
+  $("#stats-meta").textContent = t("stats.meta", { n: r.total, date: fmtDate(r.finished_at) }) +
+    (r.complete === false ? t("stats.incomplete") : "");
+  const th = (k, cls = "") => `<th${cls ? ` class=${cls}` : ""}>${esc(t(k))}</th>`;
+  const unknown = `(${esc(t("unknown"))})`;
+  $("#years").innerHTML = `<tr><th></th>${th("col.year")}${th("col.photos", "num")}${th("col.scanned", "num")}</tr>` +
+    r.years.map((y) => `<tr><td><input type=checkbox data-year="${esc(y.year)}" ${isUnknownYear(y.year) ? "disabled" : ""}></td>
+      <td>${isUnknownYear(y.year) ? unknown : esc(y.year)}</td><td class=num>${fmtN(y.count)}</td><td class=num>${fmtN(y.scanned)}</td></tr>`).join("");
+  $("#cameras").innerHTML = `<tr><th></th>${th("col.make")}${th("col.model")}${th("col.photos", "num")}${th("col.scanned", "num")}</tr>` +
     r.cameras.map((c, i) => `<tr><td><input type=radio name=cam data-i="${i}"></td>
-      <td>${esc(c.make || "(onbekend)")}</td><td>${esc(c.model || "(onbekend)")}</td>
+      <td>${c.make ? esc(c.make) : unknown}</td><td>${c.model ? esc(c.model) : unknown}</td>
       <td class=num>${fmtN(c.count)}</td><td class=num>${fmtN(c.scanned)}</td></tr>`).join("");
   S.cameras = r.cameras;
   $$("#years input, #cameras input").forEach((i) =>
@@ -207,8 +218,7 @@ function useScope() {
   f.make.value = c?.make || "";
   f.model.value = c?.model || "";
   f.unknown_make.checked = !!c && !c.make;
-  if (years.length > 1 && years[years.length - 1] - years[0] + 1 !== years.length)
-    flash("Niet-aaneengesloten jaren: de scan neemt de hele reeks van eerste tot laatste jaar.");
+  if (years.length > 1 && years[years.length - 1] - years[0] + 1 !== years.length) flash(t("scope.gap"));
   location.hash = "#scan";
 }
 
@@ -226,27 +236,29 @@ async function startScan(ev) {
     threshold: parseFloat(f.threshold.value) || 0.6,
     rescan: f.rescan.checked,
   };
-  if (await guarded(() => api("/api/scan", body))) { flash("Scan gestart."); pollJob(); }
+  if (await guarded(() => api("/api/scan", body))) { flash(t("scan.started")); pollJob(); }
 }
+
+const errorList = (errs) => `<ul class="errors">${errs.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>`;
 
 function renderScanProgress(j, last) {
   const box = $("#scanprogress");
   if (j && j.kind === "scan") {
     const tot = j.total ? ` / ${fmtN(j.total)}` : "";
     box.hidden = false;
-    box.innerHTML = `<b>${esc(j.phase)}</b> ${fmtN(j.processed)}${tot} · ${esc(fmtEta(j.eta_seconds))}
+    box.innerHTML = `<b>${esc(phaseName(j.phase))}</b> ${fmtN(j.processed)}${tot} · ${esc(fmtEta(j.eta_seconds))}
       <div class="muted">${esc(j.detail || "")}</div>
-      ${j.candidates != null ? `<p>Kandidaten tot nu toe: <b>${fmtN(j.candidates)}</b>. Je kunt al <a href="#review">beoordelen</a> terwijl de scan loopt.</p>` : ""}
-      ${j.errors?.length ? `<div>Laatste fouten (${fmtN(j.error_count)} totaal):<ul class="errors">${j.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : ""}`;
+      ${j.candidates != null ? `<p>${t("scan.soFarHtml", { n: j.candidates })}</p>` : ""}
+      ${j.errors?.length ? `<div>${esc(t("scan.lastErrors", { n: j.error_count }))}${errorList(j.errors)}</div>` : ""}`;
   } else if (last && last.kind === "scan") {
     const r = last.result || {};
     box.hidden = false;
     box.innerHTML = last.status === "failed"
-      ? `<span class="bad">Scan mislukt: ${esc(r.error)}</span>`
-      : `<b>Scan ${last.status === "stopped" ? "gestopt" : "klaar"}.</b> ${fmtN(r.found)} gevonden, ${fmtN(r.scanned)} gescand,
-         ${fmtN(r.skipped_edited)} overgeslagen (al bewerkt), ${fmtN(r.errors)} fouten.
-         <p><a href="#review">${fmtN(r.candidates)} nieuwe kandidaten beoordelen →</a></p>
-         ${last.errors?.length ? `<ul class="errors">${last.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}`;
+      ? `<span class="bad">${esc(t("scan.failed", { err: r.error }))}</span>`
+      : `<b>${esc(t(last.status === "stopped" ? "scan.stoppedTitle" : "scan.doneTitle"))}</b>
+         ${esc(t("scan.summary", { found: r.found ?? 0, scanned: r.scanned ?? 0, skipped: r.skipped_edited ?? 0, errors: r.errors ?? 0 }))}
+         <p><a href="#review">${esc(t("scan.reviewLink", { n: r.candidates ?? 0 }))}</a></p>
+         ${last.errors?.length ? errorList(last.errors) : ""}`;
   } else {
     box.hidden = true;
   }
@@ -273,8 +285,8 @@ function setSize(k) {
   store(() => localStorage.setItem("review-size", k));
   applySize();
   R.items.forEach((it, i) => {
-    const t = tile(i);
-    if (t) $(".orig img", t).src = imgUrl(it.id, 0);
+    const el = tile(i);
+    if (el) $(".orig img", el).src = imgUrl(it.id, 0);
     paint(i);
   });
 }
@@ -311,26 +323,27 @@ async function loadReview() {
   R.decisions = new Map(r.items.map((it) => [it.id, draft[it.id] || { accept: true, angle: it.pred_angle }]));
   const restored = r.items.filter((it) => draft[it.id]).length;
   $("#review-meta").textContent = (r.total
-    ? `${fmtN(r.total)} te beoordelen${R.page ? `, pagina ${R.page + 1}` : ""}`
-    : "Niets te beoordelen.") + (restored ? ` (${restored} onbevestigde keuzes teruggezet)` : "");
+    ? t("review.meta", { n: r.total }) + (R.page ? t("review.page", { p: R.page + 1 }) : "")
+    : t("review.none")) + (restored ? t("review.restored", { n: restored }) : "");
   $("#review-confirm").disabled = !r.items.length;
   const g = $("#review-grid");
+  const cap = { orig: esc(t("original")), fixed: esc(t("rotated")) };
   g.innerHTML = r.items.map((it, i) => `
     <div class="tile" data-i="${i}">
       <div class="pair">
-        <figure class="imgbox orig"><img loading="lazy" alt="" src="${imgUrl(it.id, 0)}"><figcaption>origineel</figcaption></figure>
-        <figure class="imgbox fixed"><img loading="lazy" alt="" src="${imgUrl(it.id, R.decisions.get(it.id).angle)}"><figcaption>gedraaid</figcaption></figure>
+        <figure class="imgbox orig"><img loading="lazy" alt="" src="${imgUrl(it.id, 0)}"><figcaption>${cap.orig}</figcaption></figure>
+        <figure class="imgbox fixed"><img loading="lazy" alt="" src="${imgUrl(it.id, R.decisions.get(it.id).angle)}"><figcaption>${cap.fixed}</figcaption></figure>
       </div>
       <div class="meta"><span class="ang"></span>
         <span>${it.verified ? '<span class="badge">verified</span> ' : ""}${Math.round(it.confidence * 100)}%</span></div>
       <div class="meta muted"><span>${esc(it.make || "")} ${esc(it.model || "")}</span><span>${esc((it.taken_at || "").slice(0, 10))}</span></div>
     </div>`).join("");
-  $$(".tile", g).forEach((t) => {
-    const i = +t.dataset.i;
+  $$(".tile", g).forEach((el) => {
+    const i = +el.dataset.i;
     // the second click of a double-click opens the big view instead of toggling back
-    t.addEventListener("click", (e) => { if (e.detail < 2) { select(i); toggle(i); } });
-    t.addEventListener("dblclick", () => { toggle(i); openZoom(i); });
-    t.addEventListener("mouseenter", () => { if (!R.zoom) select(i); });
+    el.addEventListener("click", (e) => { if (e.detail < 2) { select(i); toggle(i); } });
+    el.addEventListener("dblclick", () => { toggle(i); openZoom(i); });
+    el.addEventListener("mouseenter", () => { if (!R.zoom) select(i); });
   });
   paintAll();
 }
@@ -338,12 +351,12 @@ async function loadReview() {
 function tile(i) { return $(`#review-grid .tile[data-i="${i}"]`); }
 
 function paint(i) {
-  const it = R.items[i], d = R.decisions.get(it.id), t = tile(i);
-  if (!t) return;
-  t.classList.toggle("rejected", !d.accept);
-  t.classList.toggle("selected", i === R.sel);
-  $(".ang", t).textContent = angleName[d.angle] + (d.angle !== it.pred_angle ? " (aangepast)" : "");
-  const img = $(".fixed img", t), src = imgUrl(it.id, d.angle);
+  const it = R.items[i], d = R.decisions.get(it.id), el = tile(i);
+  if (!el) return;
+  el.classList.toggle("rejected", !d.accept);
+  el.classList.toggle("selected", i === R.sel);
+  $(".ang", el).textContent = angleName(d.angle) + (d.angle !== it.pred_angle ? t("review.adjusted") : "");
+  const img = $(".fixed img", el), src = imgUrl(it.id, d.angle);
   if (img.getAttribute("src") !== src) img.src = src;
   if (R.zoom && i === R.sel) paintZoom();
 }
@@ -393,7 +406,7 @@ function paintZoom() {
   set($("#zoom-orig"), imgUrl(it.id, 0, 1440));
   set($("#zoom-fixed"), imgUrl(it.id, d.angle, 1440));
   $("#zoom").classList.toggle("rejected", !d.accept);
-  $("#zoom-fixed-cap").textContent = d.accept ? `gedraaid: ${angleName[d.angle]}` : "afgewezen";
+  $("#zoom-fixed-cap").textContent = d.accept ? t("zoom.rotatedAs", { angle: angleName(d.angle) }) : t("rejected");
   $$(".zoom-angles button").forEach((b) => b.classList.toggle("current", +b.dataset.angle === d.angle));
   const bits = [`${R.sel + 1} / ${R.items.length}`, `${Math.round(it.confidence * 100)}%`];
   if (it.verified) bits.push("verified");
@@ -415,7 +428,7 @@ function decideAndNext(accept) {
     return;
   }
   closeZoom();
-  flash("Laatste foto van deze pagina. Enter = pagina bevestigen.");
+  flash(t("review.last"));
 }
 
 async function confirmPage() {
@@ -426,7 +439,7 @@ async function confirmPage() {
   if (!r) return;
   clearDraft(decisions.map((d) => d.id));
   const acc = decisions.filter((d) => d.accept).length;
-  flash(`${acc} geaccepteerd, ${decisions.length - acc} afgewezen.`);
+  flash(t("review.saved", { acc, rej: decisions.length - acc }));
   R.page = 0; // decided items leave the candidate list, so the next batch is page 0
   await loadReview();
   refreshStatus();
@@ -453,18 +466,18 @@ function reviewKeys(e) {
   if (!R.zoom) tile(R.sel)?.scrollIntoView({ block: "nearest" });
 }
 
-// --- toepassen --------------------------------------------------------------
+// --- apply ------------------------------------------------------------------
 
 async function loadApply() {
   const r = await guarded(() => api("/api/apply/preview"));
   if (!r) return;
   S.acceptedCount = r.count;
-  $("#apply-count").textContent = fmtN(r.count);
+  $("#apply-intro").innerHTML = t("apply.waitingHtml", { n: r.count });
   updateApplyButton();
   $("#apply-grid").innerHTML = r.items.map((it, i) => `
     <div class="tile" title="${esc(it.id)}"${i >= applyLimit() ? ' style="opacity:.4"' : ""}>
       <div class="imgbox"><img loading="lazy" alt="" src="/img/${it.id}?angle=${it.angle}"></div>
-      <div class="meta"><span>${esc(angleName[it.angle])}</span>${it.error ? '<span class="bad">!</span>' : ""}</div>
+      <div class="meta"><span>${esc(angleName(it.angle))}</span>${it.error ? '<span class="bad">!</span>' : ""}</div>
       ${it.error ? `<div class="err">${esc(it.error)}</div>` : ""}
     </div>`).join("");
 }
@@ -473,7 +486,7 @@ function applyLimit() { return Math.max(1, parseInt($("#apply-limit").value, 10)
 
 function updateApplyButton() {
   const n = Math.min(applyLimit(), S.acceptedCount || 0);
-  $("#apply-start").textContent = `Draai ${fmtN(n)} foto's`;
+  $("#apply-start").textContent = t("apply.rotateN", { n });
   $("#apply-start").dataset.n = n;
   if (!n) $("#apply-start").disabled = true;
 }
@@ -481,51 +494,52 @@ function updateApplyButton() {
 function askApply() {
   const n = +$("#apply-start").dataset.n;
   if (!n) return;
-  $("#apply-confirm-text").textContent = `Weet je het zeker? ${n} foto's worden in Immich gedraaid.`;
-  $("#apply-yes").textContent = `Ja, draai ${n} foto's`;
+  $("#apply-confirm-text").textContent = t("apply.sure", { n });
+  $("#apply-yes").textContent = t("apply.yes", { n });
   $("#apply-confirm").hidden = false;
 }
 
 async function doApply() {
   $("#apply-confirm").hidden = true;
   const body = { limit: applyLimit(), album: $("#apply-album").checked };
-  if (await guarded(() => api("/api/apply", body))) { flash("Toepassen gestart."); pollJob(); }
+  if (await guarded(() => api("/api/apply", body))) { flash(t("apply.started")); pollJob(); }
 }
 
 function renderApplyResult(last) {
   const box = $("#apply-result");
   const r = last.result || {};
   box.hidden = false;
-  if (last.status === "failed") { box.innerHTML = `<span class="bad">Mislukt: ${esc(r.error)}</span>`; return; }
+  if (last.status === "failed") { box.innerHTML = `<span class="bad">${esc(t("apply.failed", { err: r.error }))}</span>`; return; }
   const base = S.status?.immich_url || "";
-  box.innerHTML = `<b>${fmtN(r.applied?.length)} gedraaid</b>, ${fmtN(r.skipped_edited?.length)} overgeslagen (had al edits), ${fmtN(r.errors)} fouten.
+  box.innerHTML = `${t("apply.resultHtml", { applied: r.applied?.length ?? 0, skipped: r.skipped_edited?.length ?? 0, errors: r.errors ?? 0 })}
     ${r.album_error ? `<div class="bad">Album: ${esc(r.album_error)}</div>` : ""}
-    <p class="muted small">Controleer ze in Immich én in de app op je telefoon.</p>
+    <p class="muted small">${esc(t("apply.check"))}</p>
     <ul class="links">${(r.applied || []).map((id) => `<li><a href="${esc(base)}/photos/${esc(id)}" target="_blank" rel="noopener">${esc(id)}</a></li>`).join("")}</ul>
-    ${last.errors?.length ? `<ul class="errors">${last.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}`;
+    ${last.errors?.length ? errorList(last.errors) : ""}`;
 }
 
-// --- toegepast --------------------------------------------------------------
+// --- applied ----------------------------------------------------------------
 
 async function loadApplied() {
   const r = await guarded(() => api("/api/applied"));
   if (!r) return;
-  $("#applied-count").textContent = fmtN(r.applied.length);
+  $("#applied-intro").innerHTML = t("applied.introHtml", { n: r.applied.length });
   $("#undo-confirm").placeholder = String(r.applied.length);
+  const undo = esc(t("applied.undo"));
   $("#applied-grid").innerHTML = r.applied.map((it) => `
     <div class="tile" style="cursor:default">
       <a class="imgbox" href="${esc(it.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="" src="/img/${it.id}?angle=${it.angle}"></a>
-      <div class="meta"><span>${esc(angleName[it.angle])}</span><span class="muted">${esc(fmtDate(it.applied_at))}</span></div>
+      <div class="meta"><span>${esc(angleName(it.angle))}</span><span class="muted">${esc(fmtDate(it.applied_at))}</span></div>
       ${it.error ? `<div class="err">${esc(it.error)}</div>` : ""}
       <div class="actions"><a href="${esc(it.url)}" target="_blank" rel="noopener">Immich</a><span class="spacer"></span>
-        <button class="small secondary gated" data-undo="${esc(it.id)}">Terugdraaien</button></div>
-    </div>`).join("") || '<p class="muted">Nog niets toegepast.</p>';
+        <button class="small secondary gated" data-undo="${esc(it.id)}">${undo}</button></div>
+    </div>`).join("") || `<p class="muted">${esc(t("applied.none"))}</p>`;
   $$("[data-undo]").forEach((b) => b.addEventListener("click", async () => {
-    if (await guarded(() => api("/api/undo", { asset: b.dataset.undo }))) { flash("Terugdraaien gestart."); pollJob(); }
+    if (await guarded(() => api("/api/undo", { asset: b.dataset.undo }))) { flash(t("undo.started")); pollJob(); }
   }));
   $("#skipped").innerHTML = r.skipped.map((it) => `<li><a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.id)}</a>
     <span class="muted small">${esc(it.make || "")} ${esc(it.model || "")} ${esc((it.taken_at || "").slice(0, 10))}</span></li>`).join("")
-    || '<li class="muted">Geen.</li>';
+    || `<li class="muted">${esc(t("none"))}</li>`;
   updateGates();
 }
 
@@ -533,12 +547,17 @@ async function undoAll() {
   const n = parseInt($("#undo-confirm").value, 10);
   if (await guarded(() => api("/api/undo", { all: true, confirm: Number.isNaN(n) ? null : n }))) {
     $("#undo-confirm").value = "";
-    flash("Alles terugdraaien gestart.");
+    flash(t("undo.allStarted"));
     pollJob();
   }
 }
 
 // --- wiring -----------------------------------------------------------------
+
+applyI18n();
+// old bookmarks used the Dutch tab names
+const OLD_TABS = { overzicht: "overview", toepassen: "apply", toegepast: "applied" };
+if (OLD_TABS[location.hash.slice(1)]) location.replace(`#${OLD_TABS[location.hash.slice(1)]}`);
 
 window.addEventListener("hashchange", showTab);
 document.addEventListener("keydown", reviewKeys);

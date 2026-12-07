@@ -12,7 +12,7 @@ from .config import Settings
 
 class ImmichError(RuntimeError):
     def __init__(self, status: int, message: str, path: str):
-        super().__init__(f"Immich {status} op {path}: {message}")
+        super().__init__(f"Immich {status} on {path}: {message}")
         self.status = status
         self.message = message
         self.path = path

@@ -80,7 +80,7 @@ async def ensure_model(progress: Callable[[int, int], None] | None = None) -> Pa
                     progress(done, total)
     if h.hexdigest() != MODEL_SHA256:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError(f"Model-download heeft sha256 {h.hexdigest()}, verwacht {MODEL_SHA256}.")
+        raise RuntimeError(f"Model download has sha256 {h.hexdigest()}, expected {MODEL_SHA256}.")
     os.replace(tmp, path)
     return path
 

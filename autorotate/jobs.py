@@ -39,7 +39,7 @@ class JobError(RuntimeError):
 class JobBusy(RuntimeError):
     def __init__(self, holder: dict[str, Any] | None):
         kind = (holder or {}).get("kind", "?")
-        super().__init__(f"Er loopt al een job: {kind}")
+        super().__init__(f"A job is already running: {kind}")
         self.holder = holder or {}
 
 
@@ -119,7 +119,7 @@ class Job:
         self.params = params
         self.source = source
         self.run_id: int | None = None
-        self.phase = "starten"
+        self.phase = "starting"
         self.detail = ""
         self.processed = 0
         self.total: int | None = None
@@ -232,7 +232,7 @@ async def execute(
         job.status = "failed"
         job.result = {"error": str(e)}
     finally:
-        job.phase = "klaar"
+        job.phase = "done"
         try:
             db.update_run(
                 conn,
@@ -255,9 +255,9 @@ async def check_version(imm: Immich) -> str:
     log.info("Immich v%s", version)
     if v.get("major") != config.REQUIRED_MAJOR:
         raise JobError(
-            f"Immich v{version}: deze tool is gebouwd tegen v{config.REQUIRED_MAJOR}.x. "
-            "De edit-API is Beta en de zoekvelden zijn deprecated; controleer /api/spec "
-            "en pas de client aan voordat je verder gaat."
+            f"Immich v{version}: this tool is built against v{config.REQUIRED_MAJOR}.x. "
+            "The edit API is Beta and the search fields are deprecated; check /api/spec "
+            "and adapt the client before going further."
         )
     return version
 
@@ -282,20 +282,20 @@ async def list_assets(job: Job, imm: Immich, body: dict[str, Any]) -> list[dict[
     async for page in imm.search(body):
         metas.extend(asset_meta(a) for a in page)
         job.processed = len(metas)
-        job.detail = f"{len(metas)} foto's gevonden"
+        job.detail = f"{len(metas)} photos found"
         if job.stopping:
             break
     return metas
 
 
 async def run_stats(job: Job, imm: Immich, conn: sqlite3.Connection) -> dict[str, Any]:
-    job.set_phase("tellen")
+    job.set_phase("counting")
     metas = await list_assets(job, imm, Immich.search_body())
     scanned = db.scanned_ids(conn)
     years: dict[str, list[int]] = {}
     cameras: dict[tuple[str | None, str | None], list[int]] = {}
     for m in metas:
-        year = (m["taken_at"] or "")[:4] or "onbekend"
+        year = (m["taken_at"] or "")[:4] or "unknown"
         is_scanned = int(m["id"] in scanned)
         y = years.setdefault(year, [0, 0])
         y[0] += 1
@@ -331,17 +331,17 @@ async def run_scan(
     loop = asyncio.get_running_loop()
 
     if not model.model_present():
-        job.set_phase("model downloaden", total=model.MODEL_SIZE)
+        job.set_phase("downloading model", total=model.MODEL_SIZE)
 
         def on_progress(done: int, total: int) -> None:
             job.processed, job.total = done, total
             job.detail = f"{done / 1e6:.0f} / {total / 1e6:.0f} MB"
 
         await model.ensure_model(on_progress)
-    job.set_phase("model laden")
+    job.set_phase("loading model")
     clf = await loop.run_in_executor(None, classifier)
 
-    job.set_phase("zoeken")
+    job.set_phase("searching")
     body = Immich.search_body(
         taken_before=p.get("taken_before"),
         taken_after=p.get("taken_after"),
@@ -367,8 +367,8 @@ async def run_scan(
         db.upsert_scanned(conn, [_row(m, status="skipped_edited") for m in edited])
         conn.commit()
 
-    job.set_phase("scannen", total=len(todo))
-    job.detail = f"{len(metas)} gevonden, {len(metas) - len(todo) - len(edited)} al gescand"
+    job.set_phase("scanning", total=len(todo))
+    job.detail = f"{len(metas)} found, {len(metas) - len(todo) - len(edited)} already scanned"
     sem = asyncio.Semaphore(FETCH_CONCURRENCY)
 
     async def fetch(m: dict[str, Any]) -> tuple[dict[str, Any], bytes | Exception]:
@@ -433,13 +433,13 @@ def _classify_chunk(
     ok: list[tuple[dict[str, Any], bytes, Any]] = []
     for m, data in fetched:
         if isinstance(data, Exception):
-            job.add_error(f"{m['id']}: preview ophalen mislukt: {data}")
+            job.add_error(f"{m['id']}: fetching preview failed: {data}")
             rows.append(_row(m, status="error", error=str(data)[:500]))
             continue
         try:
             ok.append((m, data, model.load_image(data)))
         except Exception as e:  # noqa: BLE001 - corrupt previews are per-asset errors
-            job.add_error(f"{m['id']}: preview niet te lezen: {e}")
+            job.add_error(f"{m['id']}: preview unreadable: {e}")
             rows.append(_row(m, status="error", error=f"decode: {e}"[:500]))
     if ok:
         results = model.classify(clf, [img for _, _, img in ok], threshold)
@@ -481,7 +481,7 @@ async def _add_to_album(imm: Immich, ids: list[str]) -> str:
 async def run_apply(job: Job, imm: Immich, conn: sqlite3.Connection) -> dict[str, Any]:
     limit = int(job.params.get("limit") or config.DEFAULT_APPLY_LIMIT)
     rows = db.assets_with_status(conn, "accepted", limit=limit)
-    job.set_phase("toepassen", total=len(rows))
+    job.set_phase("applying", total=len(rows))
     applied: list[str] = []
     skipped: list[str] = []
     for r in rows:
@@ -492,7 +492,7 @@ async def run_apply(job: Job, imm: Immich, conn: sqlite3.Connection) -> dict[str
             angle = int(r["final_angle"])
             if await imm.get_edits(aid):
                 # Someone was in the Immich editor after the scan. Hands off.
-                db.set_status(conn, aid, "skipped_edited", error="had al edits bij toepassen")
+                db.set_status(conn, aid, "skipped_edited", error="already had edits at apply time")
                 skipped.append(aid)
             else:
                 await imm.rotate(aid, angle)
@@ -507,7 +507,7 @@ async def run_apply(job: Job, imm: Immich, conn: sqlite3.Connection) -> dict[str
     album_id = None
     album_error = None
     if job.params.get("album") and applied:
-        job.detail = "album bijwerken"
+        job.detail = "updating album"
         try:
             album_id = await _add_to_album(imm, applied)
         except (ImmichError, httpx.HTTPError) as e:
@@ -538,13 +538,13 @@ async def run_undo(job: Job, imm: Immich, conn: sqlite3.Connection) -> dict[str,
     if asset:
         r = db.get_asset(conn, asset)
         if r is None or r["status"] != "applied":
-            raise JobError(f"{asset} heeft geen status 'applied'")
+            raise JobError(f"{asset} does not have status 'applied'")
         rows = [r]
     elif job.params.get("all"):
         rows = db.assets_with_status(conn, "applied")
     else:
-        raise JobError("undo heeft 'asset' of 'all' nodig")
-    job.set_phase("terugdraaien", total=len(rows))
+        raise JobError("undo needs 'asset' or 'all'")
+    job.set_phase("undoing", total=len(rows))
     undone: list[str] = []
     kept: list[str] = []
     for r in rows:
@@ -563,7 +563,7 @@ async def run_undo(job: Job, imm: Immich, conn: sqlite3.Connection) -> dict[str,
             else:
                 # Edits changed after apply (a crop, a different angle). DELETE would
                 # wipe that work, so leave it to the Immich editor.
-                msg = "edits gewijzigd na toepassen; terugdraaien in de Immich-editor"
+                msg = "edits changed after apply; undo it in the Immich editor"
                 db.set_status(conn, aid, "applied", error=msg)
                 job.add_error(f"{aid}: {msg}")
                 kept.append(aid)

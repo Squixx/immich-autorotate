@@ -49,6 +49,14 @@ def test_no_token_no_access(client):
     assert client.get("/?token=wrong").status_code == 403
 
 
+def test_static_files_served(client):
+    login(client)
+    for name in ("app.js", "i18n.js", "style.css"):
+        assert client.get(f"/static/{name}").status_code == 200
+    assert client.get("/static/index.html").status_code == 404
+    assert client.get("/static/..%2Fserver.py").status_code == 404
+
+
 def test_api_needs_header(client):
     login(client)
     assert client.get("/api/status").status_code == 403

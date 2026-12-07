@@ -2,7 +2,7 @@
 
 Finds photos in Immich that are sideways or upside down, lets you review them in a local web page, and fixes them through Immich's non-destructive edit API. Originals, checksums and dedup stay as they are. Nothing in Immich changes until you accept a photo.
 
-Runs on the laptop. Spec and background: the Obsidian note *Scheve foto's in Immich automatisch rechtzetten*.
+Runs on your own machine, next to a browser. Nothing is hosted, and the Immich API key stays in the local Python process.
 
 ## Setup
 
@@ -19,7 +19,7 @@ Create a dedicated API key in Immich (Account settings → API keys) with only:
 | `asset.read` | search |
 | `asset.view` | previews |
 | `asset.edit.get`, `asset.edit.create`, `asset.edit.delete` | read, rotate, undo |
-| `album.create`, `albumAsset.create` | the "Automatisch gedraaid" album (optional) |
+| `album.create`, `albumAsset.create` | the "Auto-rotated" album (optional; rename it with `AUTOROTATE_ALBUM`) |
 
 The model (80.6 MB, sha256-pinned) downloads into `data/` on the first scan.
 
@@ -41,11 +41,15 @@ What the Immich v3.4.2 source says, so step 1 is a confirmation rather than a gu
 
 Everything happens in the browser. The CLI is a thin fallback over the same jobs.
 
-1. **Scope**: *Tellen* counts photos per year and per camera. Tick years and one camera, then *Gebruik selectie voor scan*.
+1. **Scope**: *Count* counts photos per year and per camera. Tick years and one camera, then *Use selection for scan*.
 2. **Scan**: classifies the previews and writes only to `data/state.db`. You can stop it and start again; it resumes where it was.
-3. **Review**: each tile shows the original on the left and the photo after the proposed rotation on the right. *Grootte* switches between small, medium and large tiles. Z or a double-click opens the selected photo full-screen, original and result side by side at preview resolution. There, Enter (or *✓ Goed*) accepts and X (or *✗ Afwijzen*) rejects, and both move on to the next photo; 1/2/3 or the angle buttons change the rotation without moving on. ←/→ browse without deciding, and Esc closes the view. After the last photo it returns to the grid, where Enter confirms the page. Click or Space rejects. 1/2/3 sets 90/180/270 clockwise. Arrow keys move the selection, Enter confirms the page.
-4. **Toepassen**: rotates accepted photos with `PUT /assets/{id}/edits`, 20 at a time by default. Check them in Immich and in the phone app before doing the rest.
-5. **Toegepast**: undo per photo or all at once. Also lists photos that were skipped because they already had edits, with links to fix them by hand.
+3. **Review**: each tile shows the original on the left and the photo after the proposed rotation on the right. *Size* switches between small, medium and large tiles. Z or a double-click opens the selected photo full-screen, original and result side by side at preview resolution. There, Enter (or *✓ Accept*) accepts and X (or *✗ Reject*) rejects, and both move on to the next photo; 1/2/3 or the angle buttons change the rotation without moving on. ←/→ browse without deciding, and Esc closes the view. After the last photo it returns to the grid, where Enter confirms the page. Click or Space rejects. 1/2/3 sets 90/180/270 clockwise. Arrow keys move the selection, Enter confirms the page.
+4. **Apply**: rotates accepted photos with `PUT /assets/{id}/edits`, 20 at a time by default. Check them in Immich and in the phone app before doing the rest.
+5. **Applied**: undo per photo or all at once. Also lists photos that were skipped because they already had edits, with links to fix them by hand.
+
+Reviewing a page and writing to Immich are separate steps. *Confirm page* (Enter) only stores the decisions for that page locally; nothing reaches Immich until you press the button on the Apply tab and confirm.
+
+The UI is in English, or in Dutch when the browser prefers Dutch. The menu at the top right switches language and the browser remembers the choice. Translations live in `autorotate/web/static/i18n.js`; a missing key falls back to English.
 
 | Command | Does | Writes to Immich? |
 |---|---|---|
@@ -64,7 +68,7 @@ Only one job runs at a time (`data/run.lock`, shared between web and CLI). Ctrl-
 Everything lives in `data/`, so stopping the server, closing the laptop or rebooting loses nothing that was finished:
 
 - **Scan results**: every photo's outcome (upright, candidate, skipped, error) goes to `data/state.db` after each batch of 64. A scan that dies mid-batch loses at most that batch. Start the scan again and it skips every photo already in the database, except ones that errored.
-- **Review decisions**: accepted and rejected photos are written when you press *Pagina bevestigen*. Rejected ones never come back, not even with *rescan*. Choices on a page you haven't confirmed yet are kept in the browser (localStorage) and restored when the page reloads.
+- **Review decisions**: accepted and rejected photos are written when you press *Confirm page*. Rejected ones never come back, not even with *rescan*. Choices on a page you haven't confirmed yet are kept in the browser (localStorage) and restored when the page reloads.
 - **Applied rotations** are recorded per photo right after Immich accepts them.
 - **Model and previews**: the model and the cached candidate previews stay in `data/`, so a restart doesn't download them again.
 
