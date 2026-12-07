@@ -105,7 +105,6 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tile figcaption { position: absolute; bottom: .3rem; left: .3rem; background: #000a; color: #fff; font-size: 11px; padding: .05rem .35rem; border-radius: 4px; }
 .tile .orig img { opacity: .85; }
 .tile.rejected .orig img { opacity: 1; }
-.badge { font-size: 11px; padding: 0 .35rem; border-radius: 4px; background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
 .tile .actions { padding: 0 .45rem .45rem; display: flex; gap: .4rem; align-items: center; font-size: 12px; }
 .tile .err { padding: 0 .45rem .4rem; font-size: 11px; color: var(--danger); }
 ul.links { padding-left: 1.2rem; }

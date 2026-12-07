@@ -34,7 +34,6 @@ async def test_scan_finds_candidates_and_skips_edited(settings, fake, stub_class
     assert rows[side]["status"] == "candidate" and rows[side]["pred_angle"] == 90
     assert rows[flip]["pred_angle"] == 180
     assert rows[other]["pred_angle"] == 270
-    assert all(rows[a]["verified"] == 1 for a in (side, flip, other))
     assert rows[edited]["status"] == "skipped_edited"
     assert job.result["candidates"] == 3
     # Nothing written to Immich by a scan

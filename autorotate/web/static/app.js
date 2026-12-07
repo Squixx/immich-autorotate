@@ -335,7 +335,7 @@ async function loadReview() {
         <figure class="imgbox fixed"><img loading="lazy" alt="" src="${imgUrl(it.id, R.decisions.get(it.id).angle)}"><figcaption>${cap.fixed}</figcaption></figure>
       </div>
       <div class="meta"><span class="ang"></span>
-        <span>${it.verified ? '<span class="badge">verified</span> ' : ""}${Math.round(it.confidence * 100)}%</span></div>
+        <span>${Math.round(it.confidence * 100)}%</span></div>
       <div class="meta muted"><span>${esc(it.make || "")} ${esc(it.model || "")}</span><span>${esc((it.taken_at || "").slice(0, 10))}</span></div>
     </div>`).join("");
   $$(".tile", g).forEach((el) => {
@@ -409,7 +409,6 @@ function paintZoom() {
   $("#zoom-fixed-cap").textContent = d.accept ? t("zoom.rotatedAs", { angle: angleName(d.angle) }) : t("rejected");
   $$(".zoom-angles button").forEach((b) => b.classList.toggle("current", +b.dataset.angle === d.angle));
   const bits = [`${R.sel + 1} / ${R.items.length}`, `${Math.round(it.confidence * 100)}%`];
-  if (it.verified) bits.push("verified");
   if (it.make || it.model) bits.push(`${it.make || ""} ${it.model || ""}`.trim());
   if (it.taken_at) bits.push(it.taken_at.slice(0, 10));
   $("#zoom-info").textContent = bits.join(" · ");

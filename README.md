@@ -89,11 +89,11 @@ The local page can change Immich, and any website you visit can send requests to
 
 [DuarteBarbosa/deep-image-orientation-detection](https://huggingface.co/DuarteBarbosa/deep-image-orientation-detection) (MIT), EfficientNetV2-S on 384×384 crops. Class *k* means the image needs a turn of 90·*k* degrees clockwise. That was checked against the training code: it rotates with PIL's `Transpose.ROTATE_90`, which is counter-clockwise. The `90° CW` comment on `ROTATIONS` in the upstream `config.py` is wrong.
 
-A verification pass turns each candidate by the proposed correction and asks the model again; `verified` means it then says upright. Verified candidates come first in review.
+Review shows the most confident candidates first. Confidence is not correctness: the model reads the layout of a scene, not text, so photos shot straight down (a table, a floor, a document, food) have no real up and can come out 90%+ sure and wrong. Turning such a photo four ways gives the same wrong answer every time, which is why an earlier "verified" pass (the model re-checking its own correction) was removed: it agreed with itself and proved nothing. Modern phones record orientation with a motion sensor, so most of their candidates will be rejects; review them anyway if you want the whole library checked once.
 
 Inference runs on the CPU (about 45 ms per photo on an M-series Mac). CoreML measured roughly 7× slower for this model. Override with `AUTOROTATE_PROVIDER=CoreMLExecutionProvider`.
 
-On 40 upright photos, each turned four ways, it scored 160/160, all candidates verified. Expect worse on old phone photos, food shot from above, documents and sky; that is what review is for.
+On 40 upright photos, each turned four ways, it scored 160/160. Expect worse on old phone photos, food shot from above, documents and sky; that is what review is for.
 
 ## Development
 

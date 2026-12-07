@@ -125,7 +125,6 @@ const I18N = {
 
     "review.filter": "Filter",
     "filter.all": "All candidates",
-    "filter.verified": "Verified only",
     "review.size": "Size",
     "size.s": "Small",
     "size.m": "Medium",
@@ -281,7 +280,6 @@ const I18N = {
     "scan.reviewLink_one": "1 nieuwe kandidaat beoordelen →",
 
     "filter.all": "Alle kandidaten",
-    "filter.verified": "Alleen verified",
     "review.size": "Grootte",
     "size.s": "Klein",
     "size.m": "Middel",

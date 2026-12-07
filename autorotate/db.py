@@ -197,16 +197,14 @@ def review_page(
 ) -> tuple[list[dict[str, Any]], int]:
     where = ["status = 'candidate'"]
     args: list[Any] = []
-    if flt == "verified":
-        where.append("verified = 1")
-    elif flt in ("90", "180", "270"):
+    if flt in ("90", "180", "270"):
         where.append("pred_angle = ?")
         args.append(int(flt))
     w = " AND ".join(where)
     total = conn.execute(f"SELECT COUNT(*) FROM asset WHERE {w}", args).fetchone()[0]
     rows = conn.execute(
         f"SELECT *, {_confidence_sql()} AS confidence FROM asset WHERE {w}"
-        " ORDER BY COALESCE(verified, 0) DESC, confidence DESC, id"
+        " ORDER BY confidence DESC, id"
         " LIMIT ? OFFSET ?",
         (*args, size, page * size),
     ).fetchall()

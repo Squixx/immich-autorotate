@@ -199,9 +199,8 @@ def predict(files: list[Path]) -> None:
         img = model.load_image(f.read_bytes())
         r = model.classify(clf, [img], config.DEFAULT_THRESHOLD)[0]
         verdict = f"rotate {r['pred_angle']}° clockwise" if r["candidate"] else "upright"
-        ok = " (verified)" if r["verified"] else ""
         typer.echo(
-            f"{f.name}: {verdict}{ok}  p0={r['p0']:.2f} p90={r['p90']:.2f} "
+            f"{f.name}: {verdict}  p0={r['p0']:.2f} p90={r['p90']:.2f} "
             f"p180={r['p180']:.2f} p270={r['p270']:.2f}"
         )
 

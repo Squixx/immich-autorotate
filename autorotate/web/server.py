@@ -367,7 +367,6 @@ def _card(state: State, r: dict[str, Any]) -> dict[str, Any]:
         "pred_angle": r.get("pred_angle"),
         "final_angle": r.get("final_angle"),
         "angle": r.get("final_angle") or r.get("pred_angle") or 0,
-        "verified": bool(r.get("verified")),
         "confidence": round(conf, 3),
         "status": r.get("status"),
         "error": r.get("error"),

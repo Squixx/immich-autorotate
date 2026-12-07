@@ -149,15 +149,17 @@ class Classifier:
 def classify(
     clf: Classifier, images: Sequence[Image.Image], threshold: float
 ) -> list[dict[str, float | int | None]]:
-    """Score images and run the verification pass on candidates.
+    """Score images. A candidate is a photo whose best non-upright class reaches the
+    threshold.
 
-    A candidate is turned by its proposed correction and shown to the model again;
-    verified means the model then calls it upright.
+    There used to be a verification pass that turned each candidate by its proposed
+    correction and asked the model again. It was dropped: the model agreeing with its
+    own answer proved nothing (top-down shots came out "verified" at 93% and wrong).
+    `verified` stays in the result as None so the database schema needn't change.
     """
     probs = clf.predict(images)
     results: list[dict[str, float | int | None]] = []
-    cand_idx: list[int] = []
-    for i, p in enumerate(probs):
+    for p in probs:
         best_rot = int(np.argmax(p[1:])) + 1
         is_cand = float(p[best_rot]) >= threshold
         results.append(
@@ -171,11 +173,4 @@ def classify(
                 "verified": None,
             }
         )
-        if is_cand:
-            cand_idx.append(i)
-    if cand_idx:
-        fixed = [rotate_cw(images[i], int(results[i]["pred_angle"])) for i in cand_idx]
-        check = clf.predict(fixed)
-        for i, p in zip(cand_idx, check, strict=True):
-            results[i]["verified"] = int(int(np.argmax(p)) == 0)
     return results

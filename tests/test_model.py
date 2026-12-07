@@ -34,12 +34,12 @@ def test_preprocess_shape_and_normalisation():
     assert abs(float(x.mean())) < 0.05  # ImageNet mean colour normalises to ~0
 
 
-def test_classify_candidates_and_verification():
+def test_classify_candidates():
     imgs = [make_image(n) for n in (0, 90, 180, 270)]
     res = model.classify(StubClassifier(), imgs, 0.6)
     assert [r["candidate"] for r in res] == [False, True, True, True]
     assert [r["pred_angle"] for r in res] == [0, 90, 180, 270]
-    assert [r["verified"] for r in res] == [None, 1, 1, 1]
+    assert [r["verified"] for r in res] == [None] * 4
 
 
 def test_threshold_blocks_low_confidence():
